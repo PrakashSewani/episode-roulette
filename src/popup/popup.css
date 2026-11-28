@@ -113,3 +113,78 @@ body {
 .ep-roulette-sponsor:hover {
   color: var(--text);
 }
+
+.ep-roulette-panel {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.ep-roulette-panel h2 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 12px 0 6px;
+}
+
+.ep-roulette-toggle,
+.ep-roulette-seasons label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.ep-roulette-panel ul {
+  list-style: none;
+}
+
+.ep-roulette-seasons ul {
+  max-height: 120px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+}
+
+.ep-roulette-history {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.ep-roulette-history li {
+  display: grid;
+  gap: 1px;
+}
+
+.ep-roulette-history-series {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ep-roulette-history-detail,
+.ep-roulette-history-empty,
+.ep-roulette-muted {
+  color: var(--text-muted);
+}
+
+.ep-roulette-clear {
+  margin-top: 10px;
+  padding: 4px 10px;
+  background: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ep-roulette-clear:hover {
+  color: var(--text);
+}

@@ -12,11 +12,26 @@
       <img src="../../icons/icon-48.png" alt="" class="ep-roulette-logo" />
       <h1>Episode Roulette</h1>
     </header>
-    <p class="ep-roulette-status" id="status">Checking Netflix...</p>
+    <p class="ep-roulette-status" id="status">Checking this page...</p>
     <button class="ep-roulette-roll" id="roll" disabled>
       <span class="ep-roulette-roll-icon">🎲</span>
       <span class="ep-roulette-roll-text">Roll Random Episode</span>
     </button>
+    <section class="ep-roulette-panel" aria-label="Roll settings">
+      <label class="ep-roulette-toggle">
+        <input type="checkbox" id="no-repeat" checked />
+        No repeats until every episode has played
+      </label>
+      <div id="seasons-section" class="ep-roulette-seasons" hidden>
+        <h2>Seasons</h2>
+        <p id="seasons-empty" class="ep-roulette-muted" hidden>Roll once to load this series' seasons.</p>
+        <ul id="seasons"></ul>
+      </div>
+      <h2>Recent rolls</h2>
+      <ul id="history" class="ep-roulette-history"></ul>
+      <button type="button" id="clear-data" class="ep-roulette-clear">Clear data</button>
+      <p id="data-status" class="ep-roulette-muted" role="status"></p>
+    </section>
     <footer class="ep-roulette-footer">
       <a href="https://github.com/sponsors/PrakashSewani" target="_blank" rel="noopener noreferrer" class="ep-roulette-sponsor">
         ❤️ Sponsor development
