@@ -307,6 +307,42 @@ export type PopupMessage =
   | { type: 'roll' }
 
 export type PopupMessageResponse =
-  | { type: 'status'; status: PopupStatus }
+  | { type: 'status'; status: PopupStatus; page?: PopupPageInfo | null }
   | { type: 'roll-accepted' }
   | { type: 'roll-rejected'; reason: string }
+
+/** Every catalog season is excluded by the user's season filter (Phase 17). */
+export class AllSeasonsExcludedError extends Error {
+  readonly name = 'AllSeasonsExcludedError'
+}
+
+export interface StoredSettings {
+  /** No-repeat shuffle; default true. */
+  noRepeat: boolean
+}
+
+export interface RollHistoryEntry {
+  provider: ProviderId
+  catalogKey: CatalogKey
+  titleId: string
+  seriesName: string | null
+  /** e.g. "Season 2, Episode 5: Pilot" */
+  label: string
+  /** Date.now() at record time. */
+  rolledAt: number
+}
+
+export interface PopupSeason {
+  key: string
+  label: string
+  episodeCount: number
+}
+
+export interface PopupPageInfo {
+  provider: ProviderId
+  kind: 'series' | BrowseKind
+  catalogKey?: CatalogKey
+  seriesName?: string | null
+  /** Seasons from the in-memory or stored catalog; null until a catalog is known. */
+  seasons?: PopupSeason[] | null
+}

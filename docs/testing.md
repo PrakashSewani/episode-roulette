@@ -145,10 +145,10 @@ Still open (not covered by this smoke test):
 `chrome.storage.local` is mocked with an in-memory map in each test file that needs it. The shared `tests/setup.ts` leaves `chrome.storage` undefined, so existing suites exercise the "storage unavailable" fallback.
 
 - `tests/unit/storage.test.ts`: defaults, invalid values, throwing or unavailable storage, schema reset, history cap and order, catalog TTL expiry and removal, catalog count cap, filter and rolled round-trips, and `clearAllData`
-- `tests/unit/randomizer.test.ts`: `pickEpisode` uniformity over the remaining set, full cycle then reset, the season filter, all-excluded, pruning, no-repeat off
+- `tests/unit/pick-episode.test.ts`: `pickEpisode` uniformity over the remaining set, full cycle then reset, the season filter, all-excluded, pruning, no-repeat off
 - `tests/unit/roll-history.test.ts`: labels, series names from document titles, history entries
-- `tests/unit/popup.test.ts`: provider and browse text, the no-repeat toggle, season checkboxes, the all-excluded message, recent rolls, Roll again, and Clear data
-- `tests/integration/personalized-rolls.test.ts`: a stored catalog skips rediscovery after a "refresh", a stale stored catalog is invalidated and rediscovered once, no-repeat is recorded after the play, the season filter narrows the roll, all-excluded shows the message, and `getStatus` returns seasons
+- `tests/unit/popup-personalization.test.ts`: provider and browse text, the no-repeat toggle, season checkboxes, the all-excluded message, recent rolls, Roll again, and Clear data
+- `tests/integration/personalized-rolls.test.ts`: a stored catalog skips rediscovery after a "refresh", a stale stored catalog is invalidated and rediscovered once, no-repeat is recorded after the play, the season filter narrows the roll, all-excluded shows the message, `getStatus` returns seasons, and storage being unavailable still rolls; `tests/integration/browse-lifecycle.test.ts` covers the browse `getStatus` page and a popup roll on My List
 
 Manual smoke (user-confirmed only): on Netflix and on Prime, roll twice and confirm the popup lists both rolls; refresh, roll, and confirm no rediscovery; exclude seasons and confirm rolls stay in the included seasons; exclude all and confirm the message; turn no-repeat off and on; clear data and confirm the popup resets.
 
