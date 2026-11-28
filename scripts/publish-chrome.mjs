@@ -1,100 +1,119 @@
-import { createWriteStream, readFileSync, readdir, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
-import { createGzip } from 'node:zlib'
+// Publish dist/webextension to the Chrome Web Store with API v2.
+// See docs/release.md for credentials and scripts/lib/chrome-web-store.mjs for the requests.
+
+import { existsSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
 import { execSync } from 'node:child_process'
+import {
+  USAGE,
+  buildFetchStatusRequest,
+  buildPublishRequest,
+  buildTokenRequest,
+  buildUploadRequest,
+  parseArgs,
+  readConfig,
+  redactRequest,
+  runPublish,
+} from './lib/chrome-web-store.mjs'
 
 const projectRoot = join(import.meta.dirname, '..')
 const buildRoot = join(projectRoot, 'dist', 'webextension')
 const packageJson = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8'))
-
-const extensionId = process.env.CHROME_EXTENSION_ID
-const clientId = process.env.CHROME_CLIENT_ID
-const clientSecret = process.env.CHROME_CLIENT_SECRET
-const refreshToken = process.env.CHROME_REFRESH_TOKEN
-
-const required = { CHROME_EXTENSION_ID: extensionId, CHROME_CLIENT_ID: clientId, CHROME_CLIENT_SECRET: clientSecret, CHROME_REFRESH_TOKEN: refreshToken }
-for (const [name, value] of Object.entries(required)) {
-  if (!value) {
-    console.error(`Missing required environment variable: ${name}`)
-    console.error('See docs/release.md for setup instructions.')
-    process.exit(1)
-  }
-}
+const zipPath = join(projectRoot, 'dist', `episode-roulette-v${packageJson.version}.zip`)
 
 function zipDirectory(sourceDir, outFile) {
+  if (!existsSync(join(sourceDir, 'manifest.json'))) {
+    throw new Error(`${sourceDir} has no manifest.json; run npm run build first.`)
+  }
+  rmSync(outFile, { force: true })
   execSync(`cd "${sourceDir}" && zip -r -q "${outFile}" . -x ".*"`, { stdio: 'inherit' })
 }
 
-async function getAccessToken() {
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }),
+function fail(message) {
+  console.error(`publish-chrome: ${message}`)
+  console.error('See docs/release.md for setup instructions.')
+  process.exit(1)
+}
+
+let options
+try {
+  options = parseArgs(process.argv.slice(2))
+} catch (error) {
+  console.error(error.message)
+  console.error(USAGE)
+  process.exit(2)
+}
+if (options.help) {
+  console.log(USAGE)
+  process.exit(0)
+}
+
+let config
+try {
+  config = readConfig(process.env)
+} catch (error) {
+  fail(error.message)
+}
+
+if (options.dryRun) {
+  // Placeholders stand in for anything not configured, so the dry run works without secrets.
+  const publisherId = config.publisherId ?? '<CHROME_PUBLISHER_ID>'
+  const itemId = config.itemId ?? '<CHROME_EXTENSION_ID>'
+  const token = '<access token>'
+  if (config.missing.length > 0) console.log(`Dry run: not configured (placeholders used): ${config.missing.join(', ')}`)
+
+  let zip = new Uint8Array(0)
+  if (!options.checkOnly) {
+    try {
+      zipDirectory(buildRoot, zipPath)
+      zip = readFileSync(zipPath)
+      console.log(`Created ${zipPath} (${zip.byteLength} bytes)`)
+    } catch (error) {
+      console.log(`Dry run: package not zipped (${error.message.split('\n')[0]}); upload body shown as empty.`)
+    }
+  }
+
+  const requests = []
+  if (config.auth) requests.push(['Token exchange', buildTokenRequest(config.auth, Math.floor(Date.now() / 1000))])
+  else requests.push(['Token exchange', { url: 'https://oauth2.googleapis.com/token', init: { method: 'POST', headers: {}, body: '<needs credentials>' } }])
+  const ids = { publisherId, itemId, token }
+  if (options.checkOnly) {
+    requests.push(['Fetch status', buildFetchStatusRequest(ids)])
+  } else {
+    requests.push(['Upload', buildUploadRequest({ ...ids, zip })])
+    requests.push(['Fetch status (only while upload is IN_PROGRESS)', buildFetchStatusRequest(ids)])
+    requests.push(['Publish', buildPublishRequest({ ...ids, publishType: options.publishType })])
+  }
+
+  console.log(`Dry run for Episode Roulette v${packageJson.version}; nothing will be sent.`)
+  for (const [step, request] of requests) {
+    console.log(`\n${step}:`)
+    console.log(JSON.stringify(redactRequest(request), null, 2))
+  }
+  process.exit(0)
+}
+
+if (config.missing.length > 0) fail(`Missing required environment variable(s): ${config.missing.join(', ')}`)
+
+try {
+  let zip
+  if (options.checkOnly) {
+    console.log(`Checking Chrome Web Store credentials for item ${config.itemId}...`)
+  } else {
+    console.log(`Publishing Episode Roulette v${packageJson.version} to Chrome Web Store (${config.itemId})...`)
+    zipDirectory(buildRoot, zipPath)
+    zip = readFileSync(zipPath)
+    console.log(`Created ${zipPath}`)
+  }
+
+  await runPublish({
+    config,
+    zip,
+    expectedVersion: packageJson.version,
+    publishType: options.publishType,
+    checkOnly: options.checkOnly,
   })
-  if (!response.ok) {
-    throw new Error(`Token exchange failed: ${response.status} ${await response.text()}`)
-  }
-  const data = await response.json()
-  return data.access_token
+  if (!options.checkOnly) console.log('Package submitted to Chrome Web Store')
+} catch (error) {
+  fail(error.message)
 }
-
-async function uploadPackage(token, zipPath) {
-  const zipBuffer = readFileSync(zipPath)
-  const response = await fetch(`https://www.googleapis.com/upload/chromewebstore/v1.1/items/${extensionId}`, {
-    method: 'PUT',
-    headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/zip',
-      'Content-Length': String(zipBuffer.length),
-    },
-    body: zipBuffer,
-  })
-  if (!response.ok) {
-    throw new Error(`Upload failed: ${response.status} ${await response.text()}`)
-  }
-  const data = await response.json()
-  console.log('Upload response:', data)
-  if (data.uploadState !== 'SUCCESS') {
-    throw new Error(`Upload finished with state ${data.uploadState}: ${JSON.stringify(data.itemError ?? [])}`)
-  }
-  return data
-}
-
-async function publishPackage(token) {
-  const response = await fetch(
-    `https://www.googleapis.com/chromewebstore/v1.1/items/${extensionId}/publish?publishTarget=default`,
-    {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${token}` },
-    },
-  )
-  if (!response.ok) {
-    throw new Error(`Publish failed: ${response.status} ${await response.text()}`)
-  }
-  const data = await response.json()
-  console.log('Publish response:', data)
-  if (Array.isArray(data.status) && data.status.some((status) => status !== 'OK')) {
-    throw new Error(`Publish reported: ${data.status.join(', ')}`)
-  }
-  return data
-}
-
-console.log(`Publishing Episode Roulette v${packageJson.version} to Chrome Web Store (${extensionId})...`)
-
-const zipPath = join(projectRoot, 'dist', 'episode-roulette-v' + packageJson.version + '.zip')
-zipDirectory(buildRoot, zipPath)
-console.log(`Created ${zipPath}`)
-
-const token = await getAccessToken()
-console.log('Obtained access token')
-
-await uploadPackage(token, zipPath)
-console.log('Package uploaded')
-
-await publishPackage(token)
-console.log('Package published to Chrome Web Store')
