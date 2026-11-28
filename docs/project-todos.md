@@ -46,6 +46,11 @@ This file is the persistent execution tracker for Episode Roulette. `docs/implem
 | 11. Prime Cross-Browser and Release Validation | complete | Chrome stable live smoke passed with behavior equivalent to Brave; Netflix regression green; Safari Prime explicitly deferred by user decision (2026-08-16) until demand/donations justify cost. |
 | 12. Install and Uninstall Onboarding Hooks | complete | Install opens `/thanks`, uninstall registers `/uninstalled`, no new permissions; shipped as v1.5.0. Live uninstall redirect remains a manual check. |
 | 13. Failure Reporting | complete | Shipped as v1.6.0 (`eaebb55`, tag pushed 2026-09-20); website `/report` live (`5d221e9`); publish confirmed `uploadState: 'SUCCESS'`, `status: ['OK']`. Remaining manual check: snackbar Report click from a real provider failure. |
+| 14. Netflix Random Title from My List and Genre Pages | in progress | Specs approved 2026-11-28; implementing on branch `claude/phase12-browse-random-7520b8` (its specs still call this Phase 12; renumbered to 14 on main). |
+| 15. Prime Video Random Title from Watchlist | not started | Approved 2026-11-28; starts after Phase 14. Live watchlist DOM observed 2026-11-28. |
+| Release pipeline: Chrome Web Store API v2 | in progress | v2 script on `claude/cws-api-v2-63acc8` (pushed). Service account `cws-publisher@episode-roulette.iam.gserviceaccount.com` created; `CHROME_SERVICE_ACCOUNT_KEY` and `CHROME_PUBLISHER_ID` set 2026-11-28. Check-only Release run 46171303070 succeeded (service-account token, item `PUBLISHED` 1.6.0). Remaining: merge to main and the first real v2 publish. |
+| Plex provider research (docs only) | complete (drafts) | Draft specs merged to main at `a5a104e` (2026-11-28); not approved for implementation. |
+| Mobile support | blocked | Held with Safari deferral (user decision 2026-11-28). |
 
 ## Phase 1: Project Scaffold
 

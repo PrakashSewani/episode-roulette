@@ -305,6 +305,68 @@ No background service worker is registered in Chrome or Safari. All core behavio
 
 ---
 
+## Phase 14: Netflix Random Title from My List and Genre Pages
+
+**Status**: in progress (specs approved 2026-11-28; implementation started)
+
+**Source**: User suggestions collected through the Episode Roulette website: "Shuffle entire watchlist" (3 requests) and "Genre-based random picks" (3 requests), all for Netflix.
+
+**Goal**: Add a random-title action to Netflix My List and Netflix genre/category browse pages.
+
+**Approved behavior (user decisions, 2026-11-28)**:
+- On Netflix My List, the action picks one title uniformly at random from the complete My List.
+- On Netflix genre/category pages (`/browse/genre/<id>`), the same action picks one title at random from that page's titles. Prime category pages are out of scope for this phase.
+- If the picked title is a series, the extension opens it and automatically runs the existing complete-catalog random episode roll and playback path.
+- If the picked title is a movie, the extension starts the movie's native playback.
+- The existing title-page Random Episode behavior, complete-catalog-only policy, Netflix playback contracts, and manifest host allowlist are unchanged.
+- Normative details (collection, completeness, row eligibility, intent hand-off, movie detection, report codes) live in the Phase 14 module specs under `docs/module-specs/browse-*.md`, `pick-intent.ts.md`, and `movie-playback.ts.md`, approved by the user on 2026-11-28.
+
+**Exit criteria**: Fixture tests for My List and genre collection, series auto-roll, and movie playback pass; full existing suite remains green; manifest host allowlist is unchanged; user-confirmed live Chrome/Brave smoke covers My List (series and movie picks), a genre page, cancellation on navigation, and regression of the title-page Random Episode flow.
+
+---
+
+## Phase 15: Prime Video Random Title from Watchlist
+
+**Status**: not started (approved 2026-11-28; ordered after Phase 14 so it can reuse Phase 14's shared browse modules)
+
+**Source**: User request on 2026-11-28 to extend the watchlist shuffle to Prime Video.
+
+**Goal**: Add the same random-title action to the Prime Video India watchlist (`/mystuff/watchlist`, including the `all`, `movie`, and `tv` filter routes).
+
+**Approved behavior (user decisions, 2026-11-28)**:
+- Same product rule as Phase 14: pick one title uniformly at random from the complete watchlist; a picked series opens and runs the existing complete-catalog Prime random episode roll and playback; a picked movie starts native playback.
+- The watchlist's own Movies / TV shows filter scopes the pick when the user has selected it.
+- Eligibility follows the existing Prime policy: only titles the user can play are eligible.
+- Prime genre/category pages remain out of scope.
+
+**Required before code**: Normative specs reusing the Phase 14 browse modules where possible, Prime watchlist selectors confirmed against dated live evidence in `docs/selectors-reference.md`, and a decision on how a series card that links to a specific season detail page maps to the existing Prime discovery entry point.
+
+**Exit criteria**: Fixture tests for watchlist collection, filter scoping, eligibility exclusion, series auto-roll, and movie playback pass; full Netflix and Prime suites remain green; manifest host allowlist is unchanged; user-confirmed live Brave/Chrome smoke on Prime Video India covers series and movie picks, an excluded non-entitled title, the filter tabs, and regression of the Prime title-page Random Episode flow.
+
+---
+
+## Release Pipeline: Chrome Web Store API v2 Migration
+
+**Status**: not started (required before the next release, 2026-11-28)
+
+**Reason**: `scripts/publish-chrome.mjs` still calls the Chrome Web Store API v1.1, whose support ended on 15 October 2026, and the OAuth consent screen in Testing makes the refresh token expire weekly. The next tag-triggered `Release` run cannot be expected to publish until this is fixed.
+
+**Scope**: Migrate the publish script and `Release` workflow to the Chrome Web Store API v2 with a long-lived credential, update `docs/release.md` and `knowledge-transfer/build-testing-release.md`, and list the account-side steps the user must perform (credential creation and GitHub secrets). No extension source, manifest, or permission changes.
+
+**Exit criteria**: The publish script targets only v2 endpoints; unit or dry-run checks of the request construction pass; the docs describe the new secrets; a real release run succeeds once the user has configured the credential.
+
+---
+
+## Plex Provider Research (docs only)
+
+**Status**: complete as drafts (2026-11-28) merged to main at commit `a5a104e`; drafts are not approved for implementation
+
+**Source**: One website request for Plex.
+
+**Scope**: Research Plex Web (`app.plex.tv`) and draft provider specs following `docs/module-specs/provider-contract.md` and `knowledge-transfer/provider-expansion.md`. No source code, manifest, or permission changes. Implementation needs a future numbered phase approved by the user once demand justifies it.
+
+---
+
 ## Notes
 
 - **Stretch goals** (exclude-season controls, repeat prevention, keyboard shortcuts, or weighting) remain out of scope unless separately approved. **Prime restart-from-beginning is implemented and approved** (see `docs/module-specs/prime-video-playback.md`); it is no longer a stretch goal.
@@ -312,3 +374,5 @@ No background service worker is registered in Chrome or Safari. All core behavio
 - **Do not change architecture** without updating `docs/architecture.md` first.
 - Prime phases are ordered after the completed Netflix phases; all implementation phases (1–12) are complete and Phase 13 (Failure Reporting) is in progress. Netflix regression remains mandatory for any future change.
 - **Safari publishing is deferred by user decision (2026-08-16)** until enough requests or donations justify its cost. The Safari wrapper and `safari:sync`/`safari:build`/`safari:init` tooling remain intact and may be resumed when the user re-opens Safari scope; no Safari work is required for the Chrome Web Store release.
+- **Mobile support is held with Safari (user decision, 2026-11-28).** Chrome and other browsers on Android/iOS do not run these extensions; the only mobile path is iOS/iPadOS Safari, which stays deferred with Safari publishing. One website request for mobile support is recorded.
+- **Delegated approval (user instruction, 2026-11-28):** the user authorized the coordinating session to approve the Phase 14/15 spec plans and direct implementation. On 2026-11-28 the user also delegated the release decision: the coordinating session may bump the version and push the release tag for the Phase 14/15 release once every gate in the `AGENTS.md` deploy-readiness checklist passes, including the user's own confirmed live smoke. Account credentials and secret values stay with the user.
