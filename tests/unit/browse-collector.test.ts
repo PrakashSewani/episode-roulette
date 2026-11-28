@@ -161,20 +161,18 @@ describe('browse collector', () => {
     expect(error).toBeInstanceOf(NoTitlesError)
   })
 
-  it('loads every genre row, skips Continue Watching, and dedupes across rows', async () => {
+  it('collects only mounted genre cards without scrolling or paging, skips Continue Watching, and dedupes', async () => {
     const shared = defaultTitles('x', 20)
-    const { page, sentinelScrolls } = createGenrePage({
+    const anime = defaultTitles('an', 18)
+    const { page, rows, sentinelScrolls } = createGenrePage({
       initialRows: [
         { heading: 'US TV Shows', titles: shared },
         { heading: 'Continue Watching for Golu', titles: defaultTitles('cw', 4), cardType: 'progress-card' },
+        { heading: 'Anime', titles: anime },
+        { heading: 'Because you watched X', titles: shared.slice(0, 5) },
+        { heading: 'Top 10 Shows', titles: defaultTitles('tt', 10), cardType: 'ranked-card' },
       ],
-      lazyBatches: [
-        [{ heading: 'Anime', titles: defaultTitles('an', 18) }],
-        [
-          { heading: 'Because you watched X', titles: shared.slice(0, 5) },
-          { heading: 'Top 10 Shows', titles: defaultTitles('tt', 10), cardType: 'ranked-card' },
-        ],
-      ],
+      lazyBatches: [[{ heading: 'Never loaded', titles: defaultTitles('nl', 5) }]],
     })
     document.body.append(page)
 
@@ -182,42 +180,51 @@ describe('browse collector', () => {
 
     const ids = catalog.titles.map((title) => title.titleId)
     expect(new Set(ids).size).toBe(ids.length)
+    // Rows longer than the 14-slot window contribute only their mounted cards.
     expect(ids.sort()).toEqual([
-      ...idsOf(shared),
-      ...idsOf(defaultTitles('an', 18)),
+      ...idsOf(shared.slice(0, 14)),
+      ...idsOf(anime.slice(0, 14)),
       ...idsOf(defaultTitles('tt', 10)),
     ].sort())
     expect(ids).not.toContain(defaultTitles('cw', 4)[0]!.id)
-    expect(sentinelScrolls()).toBe(2)
-    expect(page.querySelector('[data-uia="browse-page+sentinel"]')).toBeNull()
+    expect(ids).not.toContain(defaultTitles('nl', 5)[0]!.id)
+    expect(rows.map((row) => row.clicks())).toEqual([0, 0, 0, 0, 0])
+    expect(sentinelScrolls()).toBe(0)
   })
 
-  it('fails with deadline when the genre sentinel never finishes loading', async () => {
-    const { page } = createGenrePage({
+  it('waits for genre rows Netflix appends on its own before reading them', async () => {
+    const { page, sections } = createGenrePage({
       initialRows: [{ heading: 'US TV Shows', titles: defaultTitles('u', 5) }],
-      stuckSentinel: true,
     })
     document.body.append(page)
-    await expectReason(collectBrowseTitles(GENRE, page, new AbortController().signal), 'deadline')
+    window.setTimeout(() => {
+      sections.append(createCarouselRow({ heading: 'Anime', titles: defaultTitles('late', 3) }).section)
+    }, 1_000)
+
+    const catalog = await settle(collectBrowseTitles(GENRE, page, new AbortController().signal))
+    const ids = catalog.titles.map((title) => title.titleId)
+    expect(ids).toEqual(expect.arrayContaining(idsOf(defaultTitles('late', 3))))
+    expect(ids).toHaveLength(8)
   })
 
-  it('restores vertical scroll after a genre collection', async () => {
+  it('fails with row-missing when no genre rows ever appear', async () => {
+    const { page } = createGenrePage({ initialRows: [] })
+    document.body.append(page)
+    await expectReason(collectBrowseTitles(GENRE, page, new AbortController().signal), 'row-missing')
+  })
+
+  it('never scrolls the page during a genre collection', async () => {
     const scroller = document.scrollingElement ?? document.documentElement
     scroller.scrollTop = 120
-    const { page } = createGenrePage({
+    const { page, sentinelScrolls } = createGenrePage({
       initialRows: [{ heading: 'US TV Shows', titles: defaultTitles('v', 5) }],
       lazyBatches: [[{ heading: 'More', titles: defaultTitles('mo', 3) }]],
     })
     document.body.append(page)
-    // Simulate the page moving while the sentinel is scrolled into view.
-    const sentinel = page.querySelector<HTMLElement & { scrollIntoView: () => void }>(
-      '[data-uia="browse-page+sentinel"]',
-    )!
-    const original = sentinel.scrollIntoView
-    sentinel.scrollIntoView = () => { scroller.scrollTop = 900; original() }
 
     await settle(collectBrowseTitles(GENRE, page, new AbortController().signal))
     expect(scroller.scrollTop).toBe(120)
+    expect(sentinelScrolls()).toBe(0)
   })
 
   it('fails with root-lost when the page is replaced mid-collection', async () => {

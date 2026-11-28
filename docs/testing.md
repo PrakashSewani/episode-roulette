@@ -127,6 +127,8 @@ Manual (user-confirmed only): open a watchlist with more items than fit on one s
 
 ### Manual smoke evidence — Phases 14 and 15 (2026-11-28)
 
+**Genre regression and fix (2026-11-29, v1.7.1):** after v1.7.0 the user reported that every Netflix genre roll failed (scrolling and paging many rows overloaded the page), while My List and the Prime watchlist worked. The genre path was rewritten to read only rendered cards (see `browse-collector.ts.md`, Genre Collection). Verified by injecting the compiled collector into live Netflix in the coordinating session's browser: genre 83 collected 170 titles from 22 rows in 3.1 s without scrolling and opened the picked title ("Better Call Saul"); genre 1365 (`?bc=34399`) collected 173 titles from 21 rows in 1.5 s and opened "Extraction". The full extension build was not loaded in a browser for this check.
+
 Source: the user ran the live smoke test on the build from branch `claude/phase12-browse-random-7520b8` (commit `d889ff6`) in Chrome/Brave and reported "All passed". The result was relayed to the implementing session by the coordinating session. Covered:
 
 - Netflix My List: a series pick (auto-rolled a random episode) and a movie pick (native playback)

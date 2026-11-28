@@ -10,7 +10,6 @@ import type { NetflixBrowseContext } from './browse-routes'
 import { resilientQuery } from './dom-utils'
 import {
   BROWSE_PAGE_SECTIONS,
-  BROWSE_PAGE_SENTINEL,
   BROWSE_PROGRESS_CARD,
   BROWSE_ROW,
   BROWSE_ROW_HEADING,
@@ -25,8 +24,10 @@ export const COLLECTION_DEADLINE_MS = 60_000
 export const ROW_DEADLINE_MS = 30_000
 export const PAGE_WAIT_CAP_MS = 1_500
 export const SHORT_ROW_UNCHANGED_CLICKS = 3
-export const SENTINEL_WAIT_MS = 2_500
-export const SENTINEL_STAGNANT_LIMIT = 3
+/** Genre rows must stop changing for this long before collection reads them. */
+export const GENRE_SETTLE_MS = 1_500
+/** Upper bound on waiting for genre rows; whatever rendered by then is used. */
+export const GENRE_SETTLE_DEADLINE_MS = 8_000
 const POLL_MS = 50
 
 interface WindowCard {
@@ -263,41 +264,67 @@ export async function collectRow(
   return { order: tracker.order, names: tracker.names }
 }
 
-function scrollingElement(): Element {
-  return document.scrollingElement ?? document.documentElement
-}
-
-async function loadAllRows(
-  root: HTMLElement,
-  deadline: number,
-  signal: AbortSignal,
-): Promise<void> {
-  let stagnant = 0
+/**
+ * Genre pages: wait until Netflix stops adding rows on its own (no scrolling),
+ * so the pick covers every row the page rendered. Live 2026-11-29: genre 83
+ * grew 7 → 15 → 23 rows within ~3 s at the top of the page and then held.
+ */
+async function waitForGenreRowsToSettle(root: HTMLElement, signal: AbortSignal): Promise<void> {
+  const deadline = performance.now() + GENRE_SETTLE_DEADLINE_MS
+  let count = getRows(root).length
+  let stableSince = performance.now()
   for (;;) {
-    const sentinel = resilientQuery<HTMLElement>(BROWSE_PAGE_SENTINEL.selectors, root)
-    if (sentinel === null) return
     if (!root.isConnected) fail('root-lost', 'The browse page was replaced during collection')
-    if (performance.now() >= deadline) fail('deadline', 'Browse rows did not finish loading')
-
-    const before = getRows(root).length
-    sentinel.scrollIntoView?.({ block: 'end' })
-    const until = performance.now() + SENTINEL_WAIT_MS
-    while (
-      sentinel.isConnected
-      && getRows(root).length === before
-      && performance.now() < until
-    ) {
-      await sleep(POLL_MS, signal)
+    const now = performance.now()
+    if (count > 0 && now - stableSince >= GENRE_SETTLE_MS) return
+    if (now >= deadline) {
+      if (count > 0) return
+      fail('row-missing', 'No genre rows appeared')
     }
-    if (sentinel.isConnected && getRows(root).length === before) {
-      stagnant += 1
-      if (stagnant >= SENTINEL_STAGNANT_LIMIT) {
-        fail('deadline', 'Browse rows stopped loading before the end of the page')
-      }
-    } else {
-      stagnant = 0
+    await sleep(POLL_MS, signal)
+    const next = getRows(root).length
+    if (next !== count) {
+      count = next
+      stableSince = performance.now()
     }
   }
+}
+
+/** Every title card currently mounted in a row, in document order. */
+export function readMountedTitles(row: HTMLElement): WindowCard[] {
+  const cards: WindowCard[] = []
+  for (const card of queryAllUnion<HTMLElement>(BROWSE_TITLE_CARD.selectors, row)) {
+    const id = parseCardId(card)
+    if (id === null) continue
+    const name = normalizeText(card.getAttribute('aria-label'))
+    cards.push({ id, name: name === '' ? null : name })
+  }
+  return cards
+}
+
+/**
+ * Genre collection reads only what Netflix already rendered: no page
+ * scrolling and no carousel paging. Paging every row (48 rows on genre 83,
+ * some with 145+ titles) overloaded the page and failed in production.
+ */
+async function collectGenreRows(
+  context: NetflixBrowseContext,
+  root: HTMLElement,
+  signal: AbortSignal,
+): Promise<{ rows: HTMLElement[]; cycles: RowCycle[] }> {
+  await waitForGenreRowsToSettle(root, signal)
+  const rows = getEligibleRows(context, root)
+  const cycles = rows.map((row): RowCycle => {
+    const order: string[] = []
+    const names = new Map<string, string>()
+    for (const card of readMountedTitles(row)) {
+      if (names.has(card.id) || order.includes(card.id)) continue
+      order.push(card.id)
+      if (card.name !== null) names.set(card.id, card.name)
+    }
+    return { order, names }
+  })
+  return { rows, cycles }
 }
 
 function linkedController(signal: AbortSignal): AbortController {
@@ -313,16 +340,14 @@ export async function collectBrowseTitles(
   signal: AbortSignal,
 ): Promise<BrowseCatalog> {
   const deadline = performance.now() + COLLECTION_DEADLINE_MS
-  const scroller = scrollingElement()
-  const origin = scroller.scrollTop
 
-  try {
-    if (context.kind === 'genre') {
-      await loadAllRows(root, deadline, signal)
-    }
-    const rows = getEligibleRows(context, root)
+  let rows: HTMLElement[]
+  let cycles: RowCycle[]
+  if (context.kind === 'genre') {
+    ({ rows, cycles } = await collectGenreRows(context, root, signal))
+  } else {
+    rows = getEligibleRows(context, root)
     const inner = linkedController(signal)
-    let cycles: RowCycle[]
     try {
       cycles = await Promise.all(
         rows.map((row) => collectRow(row, root, deadline, inner.signal)),
@@ -330,6 +355,8 @@ export async function collectBrowseTitles(
     } finally {
       inner.abort()
     }
+  }
+  {
 
     const titles: BrowseTitle[] = []
     const seen = new Set<string>()
@@ -363,11 +390,6 @@ export async function collectBrowseTitles(
       browseKey: `netflix:${context.kind}:${context.browseId}`,
       titles,
       collectedAt: Date.now(),
-    }
-  } finally {
-    // Restore after success or a non-abort failure; leave scroll alone on abort.
-    if (!signal.aborted && context.kind === 'genre') {
-      scroller.scrollTop = origin
     }
   }
 }

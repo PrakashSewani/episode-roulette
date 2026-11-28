@@ -363,8 +363,8 @@ This is a deliberate, narrow exception to the content-script-only architecture. 
 **Rules**:
 
 - Browse collection is complete-or-fail, like episode discovery. A partial set is never randomized. Distinct titles are keyed by Netflix title ID.
-- Netflix browse rows are wrapping carousels that recycle a window of slots (observed live 2026-11-28). A row is complete when its circular successor chain closes after paging with the native right button. Rows of a genre page are paged concurrently.
-- Genre pages lazy-load rows through a sentinel. Scrolling the page document to the sentinel until it is removed is an explicit, browse-page-only exception to Decision 10's no-document-scroll rule, which still governs the detail modal. The vertical scroll position is restored after non-abort outcomes.
+- Netflix browse rows are wrapping carousels that recycle a window of slots (observed live 2026-11-28). A row is complete when its circular successor chain closes after paging with the native right button. Only the My List row is paged.
+- Genre pages (revised 2026-11-29, v1.7.1) are never scrolled or paged: collection waits for Netflix's own row loading to settle and picks from the titles already rendered (see `docs/module-specs/browse-collector.ts.md`, Genre Collection). Decision 10's no-document-scroll rule applies to browse collection without exception.
 - My List collects only the row headed `My List`. Genre pages collect every row except Continue Watching (`progress-card` rows); personalized rows are included (approved 2026-11-28). The billboard is never collected.
 - Title and browse operation contexts are mutually exclusive and share one generation counter. An open details overlay (`jbv`) always takes precedence over the browse surface.
 - The pick intent is in memory only, with a 15 s TTL. It is consumed once by the matching title context and dropped by any other navigation.
