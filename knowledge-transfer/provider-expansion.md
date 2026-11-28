@@ -449,3 +449,74 @@ A provider is not complete until:
 10. CI, package assertions, tracker, and KT are updated.
 
 The current Netflix + Prime providers satisfy this definition; Safari remains out of scope by user decision (2026-08-16).
+
+## Plex Web — Research Draft (2026-11-28)
+
+**Status: research and draft specs only. Not approved for implementation.** One user asked for Plex on the feedback site. On 2026-11-28 the owner approved spec and research only, with any build to come later if demand justifies it. Draft specs are in `docs/module-specs/plex-{routes,discovery,episode-identity,playback,selectors,manual-validation}.md`. Each is marked DRAFT, and no implementation-plan phase exists. No Plex DOM has been observed live yet. Every selector and player behavior in those drafts is a hypothesis marked **[LIVE]**.
+
+### What makes Plex different
+
+| Concern | Netflix / Prime | Plex Web |
+|---|---|---|
+| Catalog owner | Provider's cloud | The user's own (or a friend's shared) Plex Media Server |
+| Routing | Path routes (`/title/`, `/detail/`) | Hash routes (`/desktop/#!/server/<machineId>/details?key=/library/metadata/<ratingKey>`). `hashchange` must be observed. |
+| Title identity | One opaque ID | Two parts: 40-hex `machineIdentifier` plus server-local `ratingKey`. Cache key `plex:<machineId>/<ratingKey>`. |
+| Show/season/episode | Different layouts | One route shape for all. DOM must classify. |
+| Episode IDs in DOM | Number + title only | Per-episode `ratingKey` in rendered links, likely the strongest match key so far |
+| Eligibility | Entitlement, COMING SOON, rentals | Media availability, Specials, server reachability. Watch state is irrelevant. |
+| Playback speed | Provider CDN | User's server and uplink, possibly a relay with transcoding. Deadlines must be measured. |
+| Media URLs | Session blobs | Can embed `X-Plex-Token`. Never read `src`. |
+| Native random | None | **Plex already has a Shuffle action** on shows (forum reports call it non-uniform or sticky) |
+| CSS | Netflix hashed / Prime `data-testid` | Hashed CSS-module classes (`AudioVideoFullPlayer-…-D2xSex`). `data-testid` coverage unknown. |
+
+### Host permissions: does `app.plex.tv` alone work?
+
+Probably yes, for the hosted web app. Plex Web at `app.plex.tv` is one document: its DOM, its hash router, and its `<video>` element all live in the `app.plex.tv` page. The *page itself* fetches metadata and media from `https://<ip-dashed>.<cert-id>.plex.direct:32400`. The extension does not make those requests, so it needs no host access to `plex.direct` or to the server. One exact addition is enough: `https://app.plex.tv/*`, or more narrowly `https://app.plex.tv/desktop*`, which matches both `/desktop` and `/desktop/`. Manifest patterns cannot match the `#!` fragment, so the route predicate in code decides activation. **[LIVE]** Confirm that no part of the episode list or player renders in a cross-origin iframe.
+
+Self-hosted `:32400/web` is the hard part. The same app is served by every PMS at `http://<LAN-IP>:32400/web` (HTTPS fails there because the certificate only covers `*.<cert-id>.plex.direct`), at `https://<ip>.<cert-id>.plex.direct:32400/web`, or behind user reverse proxies on arbitrary domains. Chrome match patterns ignore ports unless one is given, and Firefox does not support ports at all, so `:32400` cannot be targeted on its own. Covering these surfaces would need one of:
+
+- `http://*/*` or `*://*/*`, which is effectively all-sites access and breaks the exact-allowlist rule and the store-listing privacy posture;
+- `*://*.plex.direct/*`, which is exact in spirit and covers only the plex.direct form, not LAN-IP or reverse-proxy URLs, and adds a host most users never open directly;
+- `optional_host_permissions` plus `scripting` and `chrome.scripting.registerContentScripts` per user-granted origin, which breaks the zero-permission manifest and the "avoid optional hosts" rule and adds a settings UI.
+
+**Recommendation:** support `app.plex.tv` only. State in the README and store listing that the local `:32400/web` app is not supported, and tell users to use `app.plex.tv`, which reaches the same server.
+
+### Local server vs. web app
+
+- `app.plex.tv` aggregates every server the account can see. One tab can switch between a local server, a friend's shared server, and Plex's own online content. The provider must scope to `#!/server/<machineId>/` PMS routes and ignore Plex online/VOD/Live TV routes (`#!/provider/...` or other shapes; **[LIVE]**).
+- Connection quality varies (LAN Direct Play, remote, relay at reduced quality, transcoding), and Prime/Netflix never had to deal with this. Discovery and confirmation timeouts need live measurement on the slowest supported path, and "server offline" must be a clear discovery failure.
+- Library settings change the DOM. The TV agent's **Seasons** setting (Show / Hide for single-season series / Hide) can flatten a show to a bare episode list, much like Netflix's implicit single season.
+- Starting playback creates a server-side play queue and updates watch state on the user's server. That is a user-visible side effect on their own data, though the same is true of Netflix and Prime progress.
+
+### Does "no external services" rule out the Plex API?
+
+Under current docs, yes. Three rules apply:
+
+1. `docs/architecture.md` decision 1, **DOM Traversal Over API Interception**.
+2. The README principle "**No external services** — no APIs, no databases, no accounts".
+3. `PRIVACY.md`: the extension never asks for or stores a provider credential, makes no network requests of its own, and has exactly-listed host access.
+
+Plex weakens the *rationale* for rule 1. Plex now publishes official PMS API docs (developer.plex.tv, announced September 2025), so the API is not "undocumented and changes frequently". But every PMS API call needs `X-Plex-Token` (or a JWT exchanged for one). Using the API would mean reading the token out of Plex Web's storage, or asking the user for one, and calling `*.plex.direct` or LAN hosts directly. That means handling a credential, adding network requests and broader hosts, and rewriting `PRIVACY.md`. It is not a small exception. **Recommendation:** keep DOM-only discovery. Treat API use as a separate, explicit architecture decision only if DOM discovery proves infeasible (for example, heavily virtualized lists that cannot be completed by scoped scrolling).
+
+### What live testing needs
+
+- The owner signs in to `app.plex.tv` in desktop Chrome/Brave. Agents never sign in or touch tokens.
+- A PMS the owner controls (Plex Media Server runs free on Windows/macOS/Linux; no Plex Pass is needed for basic library playback) with a TV library containing: a multi-season show with Specials, a single-season show (seasons shown and hidden), a 50+ episode season, a partially watched episode, and an unavailable episode. Use media the owner has the right to use. Small generated clips in correctly named folders (`Show (Year)/Season 01/Show - s01e01.mkv`) are enough for metadata matching if confirmation thresholds do not depend on runtime.
+- Testing on both a LAN Direct Play connection and a forced-transcode remote or relay connection.
+- A test with a stale mini player left open (public reports say it blocks per-episode play buttons).
+- Sanitized captures only: no tokens, media URLs, server names, IPs, `plex.direct` hostnames, or Home-user names.
+
+### Decisions the owner must make before any Plex phase
+
+1. **Demand and value.** Plex has a native Shuffle. Is uniform single-episode random plus seek-to-start enough of a difference to justify a third provider? Set a demand threshold (number of requests) to trigger a build.
+2. **Host scope.** Is `app.plex.tv` only approved, with the local `:32400/web` and `plex.direct` web app explicitly unsupported? Or is a broader or optional host model accepted despite the exact-allowlist and zero-permission rules?
+3. **API boundary.** Is DOM-only reconfirmed for Plex (recommended), or is token-based PMS API use open for consideration? That needs architecture, PRIVACY, and store-listing changes.
+4. **Content scope.** Personal or shared PMS TV libraries only? Or also Plex's free VOD and Live TV? Is entry allowed from season details pages, or only show pages?
+5. **Eligibility.** Are Specials (season 0) excluded or included? Are unavailable items excluded? Confirm that watch state never filters.
+6. **Restart mechanism.** Prefer native "Play from beginning", then the player slider. Is `video.currentTime = 0` allowed on Plex only if it is safe on transcoded streams?
+7. **Data model and reporting.** Add `ProviderId 'plex'`. Can failure reports include `machineIdentifier/ratingKey` (a server identifier), or should Plex reports omit the title ID?
+8. **Browsers and locale.** Desktop Chrome/Brave, English UI only, Safari deferred, same as Prime?
+9. **Test environment ownership.** Who provides and maintains the test PMS and media, and is a recurring live regression on Plex acceptable as a release gate?
+10. **Sequencing.** Where does a Plex phase fall relative to Phase 12 (Netflix My List / genre random)? Must the provider registry and manifest-assertion changes wait for Phase 12 to land?
+
+Only after these are answered, the drafts are promoted to approved specs with live evidence, and `docs/implementation-plan.md` gains a Plex phase, may code begin.
