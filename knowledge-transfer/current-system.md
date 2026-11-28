@@ -59,7 +59,7 @@ The in-page button remains the primary entry point for discoverability. The popu
 2. Stops route and DOM observation.
 3. Removes button, spawn indicator, toast, and styles.
 4. Clears timers and playback confirmation.
-5. Clears the in-memory catalog cache.
+5. Clears the in-memory catalog cache. Stored Phase 17 data stays until it expires or the user clears it in the popup.
 
 Tests dynamically import `content.ts` after installing mocks because module evaluation starts the runtime.
 
@@ -337,12 +337,22 @@ Discovery, randomizer, identity, and navigator modules retain no catalog or play
 The cache is `Map<CatalogKey, SeriesInfo>` keyed by provider-qualified title identity.
 
 - Complete catalogs only
-- No TTL
+- No TTL in memory
 - Retained across overlay close and title changes
 - Cleared by `stop()`, reload, or tab close
-- Never persisted to extension storage, web storage, or a backend
 
-If live playback proves cached metadata stale, `content.ts` invalidates only that title, performs one fresh complete discovery, independently selects again, and retries playback once. A second mismatch becomes a normal retryable error. There is no rediscovery loop.
+Since Phase 17 (user-approved storage policy, 2026-11-28), a completed catalog is also saved to `chrome.storage.local` as `catalog:<CatalogKey>` for 24 h, at most 20 series, through `src/storage/store.ts`. The roll order is: in-memory catalog, then stored catalog (copied back into memory), then complete discovery, which is saved before the pick. Nothing is sent off the device.
+
+If live playback proves a cached catalog stale (`CacheValidationMismatchError` from any cache, or a non-timeout `PlaybackResolutionError` from a stored catalog), `content.ts` removes that title's in-memory and stored entries, performs one fresh complete discovery, independently selects again, and retries playback once. A second failure becomes a normal retryable error. There is no rediscovery loop.
+
+## Personalized Rolls (Phase 17)
+
+- `pickEpisode` (`src/engine/randomizer.ts`) draws from the complete catalog narrowed by the per-series season filter (`filter:<key>`, written by the popup). When no-repeat is on (the default, `settings.noRepeat`), it also skips the per-series rolled set (`rolled:<key>`), and every eligible episode is played once before the cycle resets. Every pick is uniform over the set it draws from.
+- After `provider.playEpisode` resolves, `content.ts` starts the writes for the rolled set and a history entry (`history`, newest first, 10 at most) without awaiting them. A pick that fails to resolve records nothing, and a Prime pending resume records nothing because the roll was already recorded.
+- If every season is excluded, the roll throws `AllSeasonsExcludedError`, and the button shows the filter message with no Report link.
+- Storage is best-effort: if it is unavailable or failing, the store returns defaults and rolls behave as in v1.6.0.
+- Browse Random Title picks (Phases 14 and 15) stay history-free.
+- Popup messaging: `getStatus` is answered asynchronously with `page` (provider, page kind, catalog key, series name, seasons from the memory or stored catalog). On a browse page, a popup `roll` runs `runBrowsePick`.
 
 ## Error Boundaries
 
@@ -373,9 +383,9 @@ User-visible message wording is authoritative in `docs/error-handling.md`. Every
 11. Cancellation and generation guard every side effect.
 12. The final native click is synchronous after the last guard.
 13. Cache ownership remains in the orchestrator.
-14. Selection remains uniform and history-free.
+14. Selection remains uniform over its eligible set. Series rolls apply only the on-device season filter and no-repeat cycle (Phase 17), and browse picks stay history-free.
 15. Chrome and Safari consume one shared runtime and manifest output; Safari publishing is deferred (2026-08-16).
-16. No background runtime beyond the approved permission-free onboarding worker, and none added without a documented responsibility.
+16. No background runtime beyond the approved onboarding worker, and none added without a documented responsibility. The only extension permission is `storage` (Phase 17), used only by `src/storage/store.ts` from the content script and the popup.
 17. Netflix restart-from-beginning is a silent best-effort scrubber click after `/watch/`; never assign `video.currentTime` (M7375). Prime restart assigns `video.currentTime = 0` on the playing episode video (Prime-specific, live-verified).
 18. Restart intent is armed at successful row click (`pendingRestartUntil`) and must survive title-root abort before `/watch/`.
 19. Failure detail is carried structurally on the error types and never parsed from an error message; the report link adds no permission, involves no background work, and sends nothing until the user submits the website form.

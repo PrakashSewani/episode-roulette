@@ -14,8 +14,14 @@ content.ts
   -> popup/popup.ts (via chrome.runtime.onMessage)
   -> season-traverser.ts
   -> randomizer.ts
+  -> engine/roll-history.ts
+  -> storage/store.ts
   -> navigator.ts
   -> restart.ts
+
+popup/popup.ts
+  -> storage/store.ts
+  -> engine/roll-history.ts
 
 season-traverser.ts
   -> season-controller.ts
@@ -73,7 +79,8 @@ Role:
 - Reads product version from `package.json`
 - Declares the approved host allowlist (`*://*.netflix.com/*`, `*://www.primevideo.com/*`) and content-script matching
 - Registers `src/content.ts`
-- Registers the approved onboarding service worker `src/background.ts` (no other background key, no permissions)
+- Registers the approved onboarding service worker `src/background.ts` (no other background key)
+- Declares exactly `permissions: ['storage']` (Phase 17, on-device `chrome.storage.local` only)
 
 Must not gain:
 
@@ -648,9 +655,10 @@ Primary tests:
 Role:
 
 - Toolbar popup status display and roll trigger
-- Query active tab for series status via `chrome.tabs.sendMessage`
-- Send `roll` message to trigger the same playback flow as the in-page button
-- Stateless view; no discovery, selection, playback, or cache ownership
+- Query the active tab for status and `page` info via `chrome.tabs.sendMessage`, and name the provider and browse page kind in its text
+- Send `roll` to trigger the same flow as the in-page button (Random Episode, or Random Title on browse pages); the label reads "Roll again" when the current series is in the recent rolls
+- Phase 17 panel: the no-repeat toggle (`settings`), per-series season checkboxes (`filter:<key>`), the last 10 rolls (`history`), and Clear data (`clearAllData`), all through `src/storage/store.ts`
+- No discovery, selection, playback, or catalog ownership. Season options come only from the content script's `page.seasons`
 
 Public API:
 
@@ -667,6 +675,30 @@ High-risk changes:
 Primary tests:
 
 - `tests/unit/popup.test.ts`
+- `tests/unit/popup-personalization.test.ts`
+
+### `src/storage/store.ts` (Phase 17)
+
+Role:
+
+- The only module that touches `chrome.storage.local`. Schema version 1, with keys `schemaVersion`, `settings`, `history`, `rolled:<key>`, `filter:<key>`, and `catalog:<key>`
+- Validated reads with safe defaults; writes never throw and log once with `logWarning`
+- Catalog TTL of 24 h and at most 20 stored catalogs; history capped at 10
+
+High-risk changes:
+
+- Calling `chrome.storage` from any other module, or from the background worker
+- Changing a key or value shape without bumping `STORAGE_SCHEMA_VERSION` and documenting the migration in `docs/module-specs/storage.ts.md`
+- Letting a storage failure reject a roll
+
+Primary tests:
+
+- `tests/unit/storage.test.ts` (in-memory mock in `tests/helpers/storage-mock.ts`)
+- `tests/integration/personalized-rolls.test.ts`
+
+### `src/engine/roll-history.ts` (Phase 17)
+
+Pure helpers: `formatEpisodeLabel`, `seriesNameFromDocumentTitle` (best-effort from the tab title, null for generic pages), `buildHistoryEntry`, `seasonsOf`, and `formatRelativeTime`. Tests: `tests/unit/roll-history.test.ts`.
 
 ## Build and Packaging Modules
 
