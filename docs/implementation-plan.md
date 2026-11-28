@@ -345,6 +345,38 @@ No background service worker is registered in Chrome or Safari. All core behavio
 
 ---
 
+## Phase 16: Quality-of-Life Improvements
+
+**Status**: not started (approved 2026-11-28 by the user's "do all improvements / features, then release at once"; scope chosen by the coordinating session under delegated approval)
+
+**Scope**:
+- **Provider-aware popup text**: the popup names the provider the user is on (Netflix or Prime Video) and recognizes the Phase 14/15 browse pages, so it never says "Open a Netflix TV series" on Prime.
+- **Keyboard shortcut**: a `chrome.commands` shortcut (suggested `Alt+Shift+R`, user-rebindable in `chrome://extensions/shortcuts`) that triggers the same action as the visible button on the current page (Random Episode on a series, Random Title on a browse page). The existing background worker relays the command to the active tab; no new permission.
+- **Prime first-roll progress**: while Prime discovery visits seasons, the button's loading state shows progress (for example "Season 3 of 7") instead of an unchanging spinner.
+
+**Exit criteria**: unit/fixture tests for each item; full suite, build, and package assertions pass; manifest permissions unchanged; user-confirmed live smoke of the shortcut on both providers, the popup text on both providers, and Prime progress on a multi-season title.
+
+---
+
+## Phase 17: Personalized Rolls with Local Storage
+
+**Status**: not started (approved 2026-11-28, same approval as Phase 16)
+
+**Policy change (user-approved 2026-11-28)**: the extension may keep small per-user data in `chrome.storage.local`, on the device only. This adds the `storage` permission (no install warning) and replaces the earlier "in-memory, history-free cache" rule for the features below. Nothing leaves the device. `PRIVACY.md`, the store listing, the permissions justification, and `scripts/assert-packaging.mjs` must be updated to match.
+
+**Scope**:
+- **No-repeat shuffle (default on, toggle in popup)**: per series, episodes already rolled are skipped until every eligible episode has been played once, then the cycle resets. Picks stay uniform over the not-yet-rolled set.
+- **Season filter**: per series, the user can exclude seasons from rolls in the popup. The complete-catalog rule still applies to discovery; the filter only narrows the pick.
+- **Recent rolls and re-roll in the popup**: the last 10 rolls (provider, series, season/episode label, time), plus a "Roll again" button for the current series.
+- **Catalog cache across refresh**: a completed series catalog is cached in storage for 24 hours, keyed by provider and title, so re-rolls after a page refresh skip rediscovery. A failed play from a stale cache invalidates that entry and rediscovers.
+- **Clear data**: a popup control to erase all stored data.
+
+**Exit criteria**: unit/fixture tests for storage, no-repeat cycles, the season filter, history, cache expiry and invalidation, and clearing; full suite, build, and updated package assertions pass; `PRIVACY.md` and store copy updated; user-confirmed live smoke on Netflix and Prime.
+
+**Deferred, with reasons (2026-11-28)**: weighting toward unwatched episodes (no reliable watched-state signal across providers); a Prime "fast mode" that samples one season first (breaks the uniform-pick promise; the cross-refresh cache solves the same pain); "mystery mode" (the provider's player shows the title anyway); non-English UI support (needs per-locale live validation); a dedicated layout-change health check (the v1.6.0 Report link already covers it).
+
+---
+
 ## Release Pipeline: Chrome Web Store API v2 Migration
 
 **Status**: not started (required before the next release, 2026-11-28)
