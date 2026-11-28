@@ -3,10 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTitleDetails } from '../fixtures/title-details'
 
 async function flushPromises(): Promise<void> {
-  await Promise.resolve()
-  await Promise.resolve()
-  await Promise.resolve()
-  await Promise.resolve()
+  // Phase 17 storage reads add a few awaited hops before discovery and the pick.
+  for (let i = 0; i < 20; i += 1) await Promise.resolve()
 }
 
 function reportLink(): HTMLAnchorElement {
@@ -52,6 +50,12 @@ vi.mock('../../src/discovery/season-traverser', () => ({
 
 vi.mock('../../src/engine/randomizer', () => ({
   pickRandom: playbackHarness.pickRandom,
+  pickEpisode: (episodes: unknown[]) => ({
+    episode: playbackHarness.pickRandom(episodes),
+    rolledKeys: [],
+    cycleReset: false,
+    poolSize: episodes.length,
+  }),
 }))
 
 vi.mock('../../src/engine/navigator', () => ({
@@ -604,6 +608,7 @@ describe('Phase 2 content lifecycle', () => {
     const content = await import('../../src/content')
     await flushPromises()
     rootA.querySelector<HTMLButtonElement>('[data-uia="random-episode-btn"]')?.click()
+    await flushPromises()
     const signalA = playbackHarness.discoverEpisodes.mock.calls[0]?.[2] as AbortSignal
 
     rootA.remove()
@@ -714,8 +719,10 @@ describe('Phase 2 content lifecycle', () => {
     expect(listener).toBeDefined()
 
     const sendResponse = vi.fn()
-    listener!({ type: 'getStatus' }, {}, sendResponse)
-    expect(sendResponse).toHaveBeenCalledWith({ type: 'status', status: 'no-series' })
+    expect(listener!({ type: 'getStatus' }, {}, sendResponse)).toBe(true)
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'status', status: 'no-series' }),
+    ))
 
     content.stop()
   })
@@ -729,8 +736,10 @@ describe('Phase 2 content lifecycle', () => {
 
     const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0]?.[0]
     const sendResponse = vi.fn()
-    listener!({ type: 'getStatus' }, {}, sendResponse)
-    expect(sendResponse).toHaveBeenCalledWith({ type: 'status', status: 'ready' })
+    expect(listener!({ type: 'getStatus' }, {}, sendResponse)).toBe(true)
+    await vi.waitFor(() => expect(sendResponse).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'status', status: 'ready' }),
+    ))
 
     content.stop()
   })

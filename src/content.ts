@@ -1,6 +1,7 @@
 import { logError, logInfo, logWarning } from './debug'
 import { getProvider } from './providers'
 import {
+  AllSeasonsExcludedError,
   BrowseCollectionIncompleteError,
   CacheValidationMismatchError,
   DiscoveryIncompleteError,
@@ -19,6 +20,7 @@ import {
   type OperationContext,
   type PageChangeEvent,
   type PopupMessage,
+  type PopupPageInfo,
   type PopupMessageResponse,
   type PopupStatus,
   type ProviderRuntime,
@@ -30,7 +32,18 @@ import { dismissToast, showErrorToast, showStatusToast, type ToastAction } from 
 import { injectButton } from './ui/button'
 import { injectStyles, removeStyles } from './ui/styles'
 import { buildReportUrl } from './report'
-import { pickRandom } from './engine/randomizer'
+import { pickEpisode, pickRandom } from './engine/randomizer'
+import { buildHistoryEntry, seasonsOf, seriesNameFromDocumentTitle } from './engine/roll-history'
+import {
+  addHistoryEntry,
+  getRolledKeys,
+  getSeasonFilter,
+  getSettings,
+  getStoredCatalog,
+  removeStoredCatalog,
+  saveCatalog,
+  setRolledKeys,
+} from './storage/store'
 import { seekToBeginning } from './engine/restart'
 import {
   armPickIntent,
@@ -176,6 +189,9 @@ function startRestartSeek(): void {
 }
 
 function errorMessage(error: unknown): string {
+  if (error instanceof AllSeasonsExcludedError) {
+    return 'All seasons are excluded. Change the season filter in the popup.'
+  }
   if (error instanceof BrowseCollectionIncompleteError) {
     return 'Could not load the whole list. Try again.'
   }
@@ -233,7 +249,11 @@ async function discoverAndCache(
     context.controller.signal,
   )
   assertCurrent(context, root)
-  catalogCache.set(getCatalogKey(context.title.provider, context.title.titleId), catalog)
+  const key = getCatalogKey(context.title.provider, context.title.titleId)
+  catalogCache.set(key, catalog)
+  // Persist before the pick so a provider navigation cannot lose it (Phase 17).
+  await saveCatalog(key, catalog)
+  assertCurrent(context, root)
   logInfo('Catalog cached', {
     provider: catalog.provider,
     titleId: catalog.id,
@@ -253,7 +273,19 @@ async function selectAndPlay(
     throw new PlaybackResolutionError('No provider is active')
   }
   assertCurrent(context, root)
-  const episode = pickRandom(catalog.episodes)
+  const key = getCatalogKey(context.title.provider, context.title.titleId)
+  const [settings, excludedSeasonKeys, rolledKeys] = await Promise.all([
+    getSettings(),
+    getSeasonFilter(key),
+    getRolledKeys(key),
+  ])
+  assertCurrent(context, root)
+  const pick = pickEpisode(catalog.episodes, {
+    excludedSeasonKeys,
+    rolledKeys,
+    noRepeat: settings.noRepeat,
+  })
+  const episode = pick.episode
   logInfo('Selected random episode', {
     provider: provider.id,
     seasonKey: episode.seasonKey,
@@ -261,7 +293,8 @@ async function selectAndPlay(
     episodeNumber: episode.episodeNumber,
     episodeIndex: episode.episodeIndex,
     title: episode.title,
-    poolSize: catalog.episodes.length,
+    poolSize: pick.poolSize,
+    cycleReset: pick.cycleReset,
   })
   showSelection(context, root, episode)
   logInfo('Starting native playback resolution')
@@ -271,6 +304,7 @@ async function selectAndPlay(
     context.controller.signal,
     () => assertCurrent(context, root),
   )
+  recordRoll(context, key, episode, settings.noRepeat ? pick.rolledKeys : null)
   // When the provider navigated to a season instead of clicking the episode
   // (Prime multi-season), confirmation happens on the target page through the
   // pending-playback resume. Waiting here would start a confirmation waiter
@@ -282,6 +316,27 @@ async function selectAndPlay(
   }
   await provider.waitForPlaybackConfirmation(episode, context.controller.signal)
   await provider.restartPlayback(episode, context.controller.signal)
+}
+
+/** Start the Phase 17 record writes in this task; never awaited by the roll. */
+function recordRoll(
+  context: OperationContext,
+  key: CatalogKey,
+  episode: Episode,
+  rolledKeys: string[] | null,
+): void {
+  if (rolledKeys !== null) void setRolledKeys(key, rolledKeys)
+  const seriesName = context.browsePick?.name
+    ?? seriesNameFromDocumentTitle(context.title.provider, document.title)
+  void addHistoryEntry(buildHistoryEntry(key, episode, context.title.titleId, seriesName, Date.now()))
+}
+
+/** A stored (cross-refresh) catalog that cannot resolve the pick is stale. */
+function isStaleCatalogError(error: unknown, origin: 'memory' | 'stored' | 'fresh'): boolean {
+  if (error instanceof CacheValidationMismatchError) return true
+  return origin === 'stored'
+    && error instanceof PlaybackResolutionError
+    && !(error instanceof PlaybackTimeoutError)
 }
 
 async function runPlayback(
@@ -302,8 +357,19 @@ async function runPlayback(
   logInfo('Button state → loading')
   try {
     let catalog = catalogCache.get(cacheKey)
+    let origin: 'memory' | 'stored' | 'fresh' = 'memory'
+    if (catalog === undefined) {
+      const stored = await getStoredCatalog(cacheKey)
+      assertCurrent(context, root)
+      if (stored !== null) {
+        catalog = stored
+        origin = 'stored'
+        catalogCache.set(cacheKey, stored)
+      }
+    }
     if (catalog !== undefined) {
       logInfo('Using cached catalog', {
+        origin,
         provider: catalog.provider,
         titleId: catalog.id,
         totalSeasons: catalog.totalSeasons,
@@ -311,14 +377,17 @@ async function runPlayback(
       })
     } else {
       catalog = await discoverAndCache(context, root)
+      origin = 'fresh'
     }
     try {
       await selectAndPlay(context, root, catalog)
     } catch (error) {
-      if (!(error instanceof CacheValidationMismatchError)) throw error
-      logWarning('Cache validation mismatch; rediscovering once', error)
+      if (!isStaleCatalogError(error, origin)) throw error
+      logWarning('Cached catalog is stale; rediscovering once', error)
       assertCurrent(context, root)
       catalogCache.delete(cacheKey)
+      await removeStoredCatalog(cacheKey)
+      assertCurrent(context, root)
       catalog = await discoverAndCache(context, root)
       await selectAndPlay(context, root, catalog)
     }
@@ -338,7 +407,11 @@ async function runPlayback(
       const message = errorMessage(error)
       controller.setState('error', message)
       logInfo('Button state → error', { message })
-      showErrorToast(message, { action: reportAction(context, error) })
+      // A user's own season filter is not a layout failure: no Report action.
+      showErrorToast(
+        message,
+        error instanceof AllSeasonsExcludedError ? undefined : { action: reportAction(context, error) },
+      )
     } else {
       logWarning('Suppressed error UI; context no longer current')
     }
@@ -1056,6 +1129,38 @@ function getPopupStatus(): PopupStatus {
   return 'ready'
 }
 
+function getBrowseStatus(): PopupStatus | null {
+  if (seriesConfirmed || activeBrowse === null || browseRoot === null || browseButton === null) {
+    return null
+  }
+  const state = browseButton.getState()
+  return state === 'loading' ? 'loading' : state === 'error' ? 'error' : 'ready'
+}
+
+/** Phase 17 popup page info: provider, page kind, and known seasons. */
+async function getPopupPage(status: PopupStatus): Promise<PopupPageInfo | null> {
+  const browseStatus = getBrowseStatus()
+  if (browseStatus !== null && activeBrowse !== null) {
+    return { provider: activeBrowse.browse.provider, kind: activeBrowse.browse.kind }
+  }
+  const provider = activeProvider ?? startedProvider
+  if (provider === null) return null
+  if (status === 'no-series' || activeContext === null) {
+    return { provider: provider.id, kind: 'series' }
+  }
+  const context = activeContext
+  const key = getCatalogKey(context.title.provider, context.title.titleId)
+  const catalog = catalogCache.get(key) ?? await getStoredCatalog(key)
+  return {
+    provider: context.title.provider,
+    kind: 'series',
+    catalogKey: key,
+    seriesName: context.browsePick?.name
+      ?? seriesNameFromDocumentTitle(context.title.provider, document.title),
+    seasons: catalog === null || catalog === undefined ? null : seasonsOf(catalog),
+  }
+}
+
 function handleMessage(
   message: PopupMessage,
   _sender: chrome.runtime.MessageSender,
@@ -1063,13 +1168,26 @@ function handleMessage(
 ): boolean {
   logInfo('Popup message received', { type: message.type })
   if (message.type === 'getStatus') {
-    const status = getPopupStatus()
+    const status = getBrowseStatus() ?? getPopupStatus()
     logInfo('Popup status response', { status })
-    sendResponse({ type: 'status', status })
-    return false
+    void getPopupPage(status)
+      .catch(() => null)
+      .then((page) => sendResponse({ type: 'status', status, page }))
+    return true
   }
 
   if (message.type === 'roll') {
+    const browseStatus = getBrowseStatus()
+    if (browseStatus !== null) {
+      if (browseStatus === 'loading' || activeBrowse === null || browseRoot === null || browseButton === null) {
+        sendResponse({ type: 'roll-rejected', reason: 'loading' })
+        return false
+      }
+      sendResponse({ type: 'roll-accepted' })
+      clearPendingRepick()
+      void runBrowsePick(activeBrowse, browseRoot, browseButton)
+      return false
+    }
     const status = getPopupStatus()
     if (status === 'no-series' || status === 'loading') {
       logWarning('Popup roll rejected', { reason: status })
