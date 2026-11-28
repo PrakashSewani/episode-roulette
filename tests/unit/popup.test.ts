@@ -42,7 +42,7 @@ describe('popup', () => {
 
     const status = document.getElementById('status')!
     const roll = document.getElementById('roll') as HTMLButtonElement
-    expect(status.textContent).toContain('Open a Netflix TV series')
+    expect(status.textContent).toContain('Open a Netflix or Prime Video series')
     expect(roll.disabled).toBe(true)
   })
 
@@ -115,6 +115,6 @@ describe('popup', () => {
     await Promise.resolve()
 
     const status = document.getElementById('status')!
-    expect(status.textContent).toContain('Open a Netflix TV series')
+    expect(status.textContent).toContain('Open a Netflix or Prime Video series')
   })
 })

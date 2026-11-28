@@ -90,7 +90,7 @@ If Netflix later exposes a stable title ID on the details root, that attribute m
 7. Creating and aborting the active operation context
 8. Guarding every side effect against stale generations
 9. Coordinating cache invalidation and one-time rediscovery after live metadata mismatch
-10. Sole ownership of the in-memory complete-catalog cache
+10. Sole ownership of the in-memory complete-catalog cache, and the only writer of the stored catalog cache, rolled sets, and roll history (Phase 17, through `src/storage/store.ts`)
 
 Discovery success is atomic. The orchestrator may randomize and navigate only after `season-traverser.ts` returns a complete result. A failed discovery leaves no partial cache entry and transitions the button to a retryable error state.
 
@@ -200,6 +200,32 @@ The selected episode from the stale catalog is not preserved across rediscovery 
 No selected episode, playback result, or repeat-prevention state is retained after the operation.
 
 Selection feedback reports what was chosen, not that playback has succeeded. It appears immediately after the guarded random selection so the user can see the result while Netflix switches seasons. `/watch/` confirmation remains the success criterion for the operation lifecycle.
+
+## Personalized Rolls and the Stored Catalog Cache (Phase 17, 2026-11-28)
+
+These rules supersede the "no selected episode or repeat-prevention state is retained" rule above, under the user-approved storage policy. All storage goes through `src/storage/store.ts` (`docs/module-specs/storage.ts.md`), and every storage failure falls back to the in-memory behavior.
+
+**Catalog source order** on each roll:
+
+1. The in-memory `catalogCache` entry (origin `memory`).
+2. Otherwise `getStoredCatalog(key)`, which honors the 24 h TTL. A hit is copied into `catalogCache` (origin `stored`).
+3. Otherwise complete discovery. After the generation guard, the catalog goes into `catalogCache`, and `saveCatalog(key, catalog)` is awaited before the pick, so a provider navigation that follows cannot lose it.
+
+**Pick**: read `getSettings().noRepeat`, `getSeasonFilter(key)`, and `getRolledKeys(key)`, then call `pickEpisode(catalog.episodes, options)` (`randomizer.ts.md`). The selection toast and the provider call are unchanged.
+
+**Record**: once `provider.playEpisode` resolves (clicked, or navigated to the selected season), and without waiting for confirmation, start `setRolledKeys(key, pick.rolledKeys)` (only when no-repeat is on) and `addHistoryEntry(...)` in the same task. A failed `playEpisode` records nothing.
+
+**Stale stored catalog**: `CacheValidationMismatchError` from any catalog origin, and `PlaybackResolutionError` other than `PlaybackTimeoutError` from a `stored` catalog, delete both the in-memory entry and the stored entry (`removeStoredCatalog`), run one fresh complete discovery (saved again), pick again, and retry once. A second failure shows the normal retryable error. There is never more than one rediscovery per roll.
+
+**All seasons excluded**: `pickEpisode` throws `AllSeasonsExcludedError`. The button enters the error state with "All seasons are excluded. Change the season filter in the popup." The error toast carries no Report action, because this is a user setting, not a layout failure.
+
+**History entry**: `{ provider, catalogKey, titleId, seriesName, label, rolledAt: Date.now() }`. `label` is the selection text without the "Selected " prefix, for example "Season 2, Episode 5: Pilot". `seriesName` is the consumed browse pick's `name` when the roll came from Random Title, otherwise `seriesNameFromDocumentTitle(provider, document.title)` (`src/engine/roll-history.ts`), otherwise `null`.
+
+**Browse picks** (Phases 14 and 15) are unchanged. The Random Title pick stays uniform and history-free over its candidates, with its bounded re-pick. The series roll it hands off to uses the rules above.
+
+**Pending Prime resume** (`resumePendingPlayback`) replays an episode that was already recorded, so it records nothing.
+
+`stop()` still clears only the in-memory cache. Stored data survives until it expires or the user clears it.
 
 ## Playback Restart
 
@@ -343,6 +369,18 @@ Responds with `{ type: 'status', status: PopupStatus }` where `PopupStatus` is:
 - `error` — button controller is in `error` state
 
 The status is derived from the module-level `seriesConfirmed`, `activeContext`, `activeRoot`, and `buttonController` variables plus the button controller's `getState()` accessor.
+
+### Phase 17 `getStatus` payload
+
+`getStatus` is answered asynchronously (the listener returns `true`) with `{ type: 'status', status, page }`. `page` (`PopupPageInfo`, see `popup.ts.md`) is:
+
+- on a confirmed series: `{ provider, kind: 'series', catalogKey, seriesName, seasons }`, where `seasons` are the distinct `{ key, label, episodeCount }` in catalog order, from the in-memory catalog or else the stored catalog, and `null` when neither exists;
+- on a browse page with a browse button: `{ provider, kind: browse.kind }`, with `status` taken from the browse button's state;
+- on a provider page with neither, `{ provider: activeProvider.id, kind: 'series' }` with `status: 'no-series'`; and `null` when no provider is active.
+
+### `roll` on a browse page (Phase 17)
+
+When no series is confirmed but a browse button exists and is not loading, `roll` is accepted and runs `clearPendingRepick(); runBrowsePick(activeBrowse, browseRoot, browseButton)`, which is the same flow as the in-page Random Title click.
 
 ### `roll`
 

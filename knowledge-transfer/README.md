@@ -81,3 +81,7 @@ Update this folder when a change alters any of the following:
 - Approved provider architecture
 
 Update the authoritative `docs/` first whenever behavior or architecture changes. Then update this folder to explain the resulting implementation.
+
+## Cache and Storage Policy Summary (Phase 17, 2026-11-28)
+
+Complete catalogs are cached in memory for the tab's lifetime and, since Phase 17, in `chrome.storage.local` for 24 h. Series rolls apply an on-device no-repeat cycle (on by default) and a per-series season filter. The popup shows the last 10 rolls and has a Clear data button. The only extension permission is `storage`, and only `src/storage/store.ts` uses it. See `current-system.md` ("Cache Policy" and "Personalized Rolls") and `docs/module-specs/storage.ts.md`.

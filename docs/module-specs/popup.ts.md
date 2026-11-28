@@ -112,7 +112,7 @@ action: {
 icons: { ... },
 ```
 
-No additional permissions are required. The existing `host_permissions` for Netflix allows `chrome.tabs.sendMessage` to the content script.
+Messaging needs no permission: the host permissions allow `chrome.tabs.sendMessage` to the content script. Since Phase 17 the popup uses `chrome.storage.local` through `src/storage/store.ts`, under the approved `storage` permission.
 
 ---
 
@@ -125,3 +125,58 @@ No additional permissions are required. The existing `host_permissions` for Netf
 - Unit test: roll button is disabled during `loading` and `no-series`
 - Integration test: content script responds to `getStatus` with correct status for each lifecycle state
 - Integration test: content script `roll` message triggers the same playback flow as the in-page button click
+
+---
+
+## Phase 16/17 Additions (2026-11-28)
+
+### Provider-aware status (Phase 16 item, built in Phase 17)
+
+`getStatus` responds with `{ type: 'status', status, page }`, where `page: PopupPageInfo | null` names the provider and the page kind:
+
+```typescript
+interface PopupPageInfo {
+  provider: ProviderId
+  kind: 'series' | BrowseKind
+  /** Present for `kind: 'series'` with a confirmed series. */
+  catalogKey?: CatalogKey
+  seriesName?: string | null
+  /** Seasons from the in-memory or stored catalog; null until a catalog is known. */
+  seasons?: PopupSeason[] | null
+}
+```
+
+Status text:
+
+| Situation | Text |
+|---|---|
+| No response, or `page` is null | "Open a Netflix or Prime Video series to roll a random episode." |
+| `no-series` on Netflix or Prime | "Open a {Netflix \| Prime Video} TV series to roll a random episode." |
+| Series `ready` | "{Provider} series detected. Click to roll a random episode." |
+| Series `loading` | "Rolling... discovering all seasons." |
+| Series `error` | "Last attempt failed. Click to try again." |
+| Browse `ready` on `my-list` | "Random Title from your Netflix My List." |
+| Browse `ready` on `genre` | "Random Title from this Netflix genre." |
+| Browse `ready` on `watchlist` | "Random Title from your Prime Video watchlist." |
+| Browse `loading` / `error` | "Picking a title..." / "Last attempt failed. Click to try again." |
+
+On a browse page the roll button reads **Roll Random Title**, and `roll` runs the same `runBrowsePick` flow as the in-page Random Title button. On a series page it reads **Roll Random Episode**, or **Roll again** once the current series appears in the recent rolls.
+
+### Personalization panel (Phase 17)
+
+Shown under the roll button. All reads and writes go through `src/storage/store.ts`. The popup writes only `settings` and `filter:*`.
+
+1. **No-repeat toggle**: a checkbox labeled "No repeats until every episode has played", bound to `settings.noRepeat` (default on).
+2. **Season filter**: on a series page, one checkbox per season from `page.seasons`, checked = included. Toggling writes `filter:<catalogKey>` with the unchecked season keys. When `page.seasons` is null, the panel shows "Roll once to load this series' seasons." When every season is unchecked, the status shows "All seasons are excluded. Check at least one season to roll." and the roll button is disabled.
+3. **Recent rolls**: the 10 newest `history` entries, each showing the provider, the series name (or the title ID when the name is unknown), the season and episode label, and a relative time ("just now", "5 min ago", "3 h ago", "2 d ago"). The list is empty when there is no history: "No rolls yet."
+4. **Clear data**: a button that calls `clearAllData()`, then re-renders the panel with defaults and shows "Stored data cleared."
+
+The popup never reads the provider page directly. Season options come only from the content script's `page.seasons`.
+
+### Testing additions
+
+- Provider and browse-page status text for Netflix, Prime, My List, genre, and watchlist
+- No-repeat toggle persists to `settings`
+- Season checkboxes write `filter:*`, and an all-excluded filter disables the roll button with the message
+- Recent rolls render newest first with labels, and "Roll again" appears for the current series
+- Clear data empties storage and re-renders the defaults

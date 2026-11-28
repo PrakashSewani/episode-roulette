@@ -11,7 +11,7 @@ Stop spending 10 minutes choosing what to rewatch. Click a button, get a random 
 - Detects when you open a TV series on Netflix or Prime Video
 - Injects a **🎲 Random Episode** button next to the Play button
 - Discovers all available episodes across every season
-- Picks one at random with equal probability
+- Picks one at random with equal probability, skipping episodes it already played until the series is exhausted (on by default)
 - Starts playback exactly as if you clicked it manually
 - Turns any failure into a one-click **Report** link, so a broken provider layout gets found and fixed fast
 
@@ -38,9 +38,9 @@ Documented Netflix actions such as `See All Episodes` are ignored rather than tr
 - **Prime Video is supported on desktop Chrome / Brave (India, English UI) only.** Safari Prime is not yet validated.
 - **macOS Safari is not currently published.** The Safari wrapper exists, but publishing is deferred until enough requests or donations justify its cost.
 - **Kids / restricted profiles** are not claimed.
-- **First full discovery** on large multi-season titles can take several seconds and briefly scrolls the episode list while loading remaining rows; later rolls reuse the in-memory catalog until the tab is refreshed.
-- **No selection history / no repeat prevention** — each roll is independent uniform random.
-- **Prime discovery visits every season** on first roll, so the first Prime roll can take ~40–60 s on multi-season titles; later rolls reuse the in-memory catalog.
+- **First full discovery** on large multi-season titles can take several seconds and briefly scrolls the episode list while loading remaining rows. Later rolls reuse the catalog, which is kept on the device for 24 hours, so a page refresh doesn't rediscover.
+- **No repeats by default**: each series plays every eligible episode once before repeating. You can turn this off, exclude seasons, see recent rolls, and clear all stored data in the toolbar popup. Everything stays on your device.
+- **Prime discovery visits every season** on first roll, so the first Prime roll can take ~40–60 s on multi-season titles. Later rolls, including after a refresh within 24 hours, reuse the stored catalog.
 
 ## Tech Stack
 

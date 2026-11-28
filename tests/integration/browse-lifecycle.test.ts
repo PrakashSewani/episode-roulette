@@ -41,6 +41,12 @@ vi.mock('../../src/discovery/season-traverser', () => ({
 
 vi.mock('../../src/engine/randomizer', () => ({
   pickRandom: <T>(items: T[]): T => items[playbackHarness.pickIndex % items.length]!,
+  pickEpisode: <T>(episodes: T[]) => ({
+    episode: episodes[playbackHarness.pickIndex % episodes.length]!,
+    rolledKeys: [],
+    cycleReset: false,
+    poolSize: episodes.length,
+  }),
 }))
 
 vi.mock('../../src/engine/navigator', () => ({
@@ -185,6 +191,30 @@ describe('Browse Random Title lifecycle', () => {
     route(`/watch/${titles[7]!.id}`)
     await advance(0)
     expect(playbackHarness.seekToBeginning).toHaveBeenCalledOnce()
+  })
+
+  it('reports the browse page to the popup and runs Random Title from a popup roll (Phase 17)', async () => {
+    const titles = defaultTitles('m', 20)
+    playbackHarness.pickIndex = 2
+    const { page } = createMyNetflixPage({ myList: titles })
+    await load('/browse/my-list', page)
+    const opened = simulateNetflixCardClicks(page, '/browse/my-list',
+      () => createTitleDetails({ episodic: true }))
+    const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls.slice(-1)[0]![0]
+
+    const statusResponse = vi.fn()
+    expect(listener({ type: 'getStatus' }, {}, statusResponse)).toBe(true)
+    await advance(0)
+    expect(statusResponse).toHaveBeenCalledWith({
+      type: 'status', status: 'ready', page: { provider: 'netflix', kind: 'my-list' },
+    })
+
+    const rollResponse = vi.fn()
+    listener({ type: 'roll' }, {}, rollResponse)
+    expect(rollResponse).toHaveBeenCalledWith({ type: 'roll-accepted' })
+    expect(browseButton()?.dataset.state).toBe('loading')
+    await advance(1000)
+    expect(opened).toEqual([titles[2]!.id])
   })
 
   it('starts native playback for a picked movie without arming restart', async () => {
