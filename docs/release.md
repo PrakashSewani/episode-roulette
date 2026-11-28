@@ -37,6 +37,8 @@ curl -s -o /dev/null -w '%{http_code}\n' 'https://episode-roulette.prakashsewani
 
 Publishing uses the Chrome Web Store API v2. With a service account key (`CHROME_SERVICE_ACCOUNT_KEY`) nothing expires, so no pre-tag renewal is needed. Before the first release after setup, or after changing any secret, run the `Release` workflow manually with **check_only** ticked: it authenticates and fetches the item status without uploading or publishing.
 
+Verification evidence (2026-11-28): the service account `cws-publisher@episode-roulette.iam.gserviceaccount.com` was created in Google Cloud project `episode-roulette` with no roles and linked in the Developer Dashboard. `CHROME_SERVICE_ACCOUNT_KEY` and `CHROME_PUBLISHER_ID` were added as repository secrets, next to `CHROME_EXTENSION_ID` and the legacy OAuth secrets. A manual `Release` run with `check_only=true` on branch `claude/cws-api-v2-63acc8` (run `46171303070`) succeeded. It ran `node scripts/publish-chrome.mjs --check`, logged `Obtained access token (service-account)`, and returned item status `publishedItemRevisionStatus.state: "PUBLISHED"`, `crxVersion: "1.6.0"`, `deployPercentage: 100`. No upload or publish has been made through API v2 yet. Keep the legacy OAuth secrets until the first real v2 publish succeeds.
+
 If the service account is not set up yet, the script falls back to the legacy OAuth refresh token. That token comes from a consent screen in **Testing** and expires roughly seven days after it is issued, so regenerate it per the legacy OAuth section below when `gh secret list` shows it is older than about a week.
 
 ---
