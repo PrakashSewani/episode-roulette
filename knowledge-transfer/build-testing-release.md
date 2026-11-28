@@ -231,9 +231,21 @@ Commit and push only when explicitly requested.
 
 Version source: `package.json` is the sole canonical version. The manifest reads it at build time; Safari sync derives native `MARKETING_VERSION` from the same value.
 
-Chrome Web Store publishing is automated via `.github/workflows/release.yml` on `v*` tag pushes. See `docs/release.md` for the four required repository secrets (`CHROME_EXTENSION_ID`, `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN`) and step-by-step setup instructions.
+Chrome Web Store publishing is automated via `.github/workflows/release.yml` on `v*` tag pushes, using the Chrome Web Store API v2 only (v1.1 support ended 15 October 2026). See `docs/release.md` for the secrets and setup: `CHROME_PUBLISHER_ID` and `CHROME_EXTENSION_ID` are always required, plus either `CHROME_SERVICE_ACCOUNT_KEY` (preferred, does not expire) or the legacy `CHROME_CLIENT_ID` / `CHROME_CLIENT_SECRET` / `CHROME_REFRESH_TOKEN` fallback.
 
-The `npm run publish:chrome` script zips `dist/webextension/`, exchanges the refresh token for an access token, uploads the package, and publishes to the public target using the required case-sensitive URL parameter `?publishTarget=default`. It requires all four environment variables.
+Code layout:
+
+| File | Role |
+|---|---|
+| `scripts/publish-chrome.mjs` | CLI entry: argument parsing, zipping `dist/webextension/`, `--dry-run` printing, exit codes |
+| `scripts/lib/chrome-web-store.mjs` | Pure request builders (token, upload, fetchStatus, publish), service-account JWT signing with `node:crypto`, error formatting, and `runPublish` with injected `fetch`/`sleep` |
+| `tests/unit/publish-chrome.test.mjs` | Vitest coverage of request construction, redaction, error text, and the upload → poll → publish sequence against a fake `fetch` |
+
+The test is `.mjs` so it imports the script module directly; `tsconfig.json` does not type-check it.
+
+Flow: token exchange → `POST /upload/v2/publishers/{publisherId}/items/{itemId}:upload` → poll `:fetchStatus` while `IN_PROGRESS` → check `crxVersion` matches `package.json` → `POST /v2/.../:publish` with `{"publishType":"DEFAULT_PUBLISH"}`. Modes: `--dry-run` (no network, secrets optional), `--check` (token + fetchStatus only; exposed as the `check_only` input on a manual `Release` run), `--staged` (`STAGED_PUBLISH`).
+
+Debugging a failed publish: the error line names the step and HTTP status and adds a hint. `invalid_grant` at the token exchange means an expired refresh token or bad key; 403 usually means the service account email is not linked under **Account** in the Developer Dashboard; 404 means a wrong publisher or item ID. Run the workflow with `check_only` to confirm credentials without submitting anything.
 
 ### Website Dependency
 
@@ -247,8 +259,8 @@ The shipped extension opens website routes, so the website must be deployed befo
 
 Deploy the website first and confirm the routes respond, then tag. A release tagged before the website carries a dead report link for every user who hits a failure.
 
-### Refresh Token Expiry
+### Credential Expiry
 
-The OAuth consent screen is in **Testing**, so `CHROME_REFRESH_TOKEN` expires roughly seven days after it is issued and the tag-triggered release then fails at the token exchange. Check `gh secret list` for the secret's update timestamp before tagging; regenerate it per `docs/release.md` when it is older than about a week.
+A service account key does not expire, so no pre-tag renewal is needed once `CHROME_SERVICE_ACCOUNT_KEY` is set. Only while the legacy fallback is in use: the OAuth consent screen is in **Testing**, so `CHROME_REFRESH_TOKEN` expires roughly seven days after issue; check `gh secret list` before tagging and regenerate it per `docs/release.md`.
 
 Safari publishing is manual via Xcode signing and App Store submission. See `docs/safari.md`.

@@ -33,72 +33,68 @@ npm run deploy
 curl -s -o /dev/null -w '%{http_code}\n' 'https://episode-roulette.prakashsewani.com/report?code=discovery&provider=netflix'
 ```
 
-### Refresh token before tagging
+### Credentials before tagging
 
-The OAuth consent screen is in **Testing**, so `CHROME_REFRESH_TOKEN` expires roughly seven days after it is issued and the `Release` workflow then fails at the token exchange. Regenerate it per the `CHROME_REFRESH_TOKEN` section above and replace the repository secret before pushing a release tag if the stored secret is older than about a week. `gh secret list` shows when each secret was last updated.
+Publishing uses the Chrome Web Store API v2. With a service account key (`CHROME_SERVICE_ACCOUNT_KEY`) nothing expires, so no pre-tag renewal is needed. Before the first release after setup, or after changing any secret, run the `Release` workflow manually with **check_only** ticked: it authenticates and fetches the item status without uploading or publishing.
+
+If the service account is not set up yet, the script falls back to the legacy OAuth refresh token. That token comes from a consent screen in **Testing** and expires roughly seven days after it is issued, so regenerate it per the legacy OAuth section below when `gh secret list` shows it is older than about a week.
 
 ---
 
 ## Chrome Web Store Publishing
 
+`scripts/publish-chrome.mjs` uses only the Chrome Web Store API v2 (`https://chromewebstore.googleapis.com`). The v1.1 API (`www.googleapis.com/chromewebstore/v1.1`) was supported only until 15 October 2026 and is no longer used. Reference: <https://developer.chrome.com/docs/webstore/using-api> and <https://developer.chrome.com/docs/webstore/service-accounts>.
+
 ### Required Repository Secrets
 
-Add these four secrets in **Settings → Secrets and variables → Actions → Repository secrets**:
+Add these in **Settings → Secrets and variables → Actions → Repository secrets**:
 
-| Secret | Description |
-|--------|-------------|
-| `CHROME_EXTENSION_ID` | The 32-character item ID from your Chrome Web Store Developer Dashboard URL (e.g., `abcdefghijklmnopqrstuvwxyz123456`) |
-| `CHROME_CLIENT_ID` | OAuth 2.0 Client ID from Google Cloud Console |
-| `CHROME_CLIENT_SECRET` | OAuth 2.0 Client Secret from Google Cloud Console |
-| `CHROME_REFRESH_TOKEN` | OAuth 2.0 refresh token generated from the Client ID and a one-time consent flow |
+| Secret | Required | Description |
+|--------|----------|-------------|
+| `CHROME_PUBLISHER_ID` | yes | Publisher ID from the Developer Dashboard, **Publisher → Settings** |
+| `CHROME_EXTENSION_ID` | yes | The 32-character item ID (the item's **Package** tab, or the dashboard URL) |
+| `CHROME_SERVICE_ACCOUNT_KEY` | preferred | The full contents of a Google Cloud service account JSON key whose email is linked in the Developer Dashboard |
+| `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN` | legacy fallback | OAuth user credentials; used only when `CHROME_SERVICE_ACCOUNT_KEY` is unset |
+
+When `CHROME_SERVICE_ACCOUNT_KEY` is set, the script ignores the three legacy secrets. Once a service-account release has succeeded, the legacy secrets can be deleted.
+
+Treat the service account key, `CHROME_CLIENT_SECRET`, and `CHROME_REFRESH_TOKEN` as secrets. Set them through the GitHub repository settings UI, or with `gh secret set NAME`, which prompts for the value. For the key file, use `gh secret set CHROME_SERVICE_ACCOUNT_KEY < path/to/key.json` so the value never appears on a command line, then delete the downloaded file.
 
 ### How to Obtain Each Secret
 
 #### 1. `CHROME_EXTENSION_ID`
 
-1. Upload your extension to the Chrome Web Store Developer Dashboard at least once (manual upload for the first release).
-2. Open the dashboard at `https://chrome.google.com/webstore/devconsole/`.
-3. Click your extension item.
-4. The URL contains `.../edit/<extension-id>` — copy the ID string.
+The API cannot create items, so the first version must be uploaded manually in the Developer Dashboard (`https://chrome.google.com/webstore/devconsole/`) with the Store listing and Privacy tabs filled in. The item ID appears on the item's **Package** tab and in the dashboard URL (`.../edit/<extension-id>`).
 
-#### 2. `CHROME_CLIENT_ID` and `CHROME_CLIENT_SECRET`
+#### 2. `CHROME_PUBLISHER_ID`
 
-1. Go to the [Google Cloud Console](https://console.cloud.google.com/).
-2. Create or select a project. Confirm the project selector in the top bar shows that project before continuing.
-3. Enable the **Chrome Web Store API**:
-   - Navigate to **APIs & Services → Library**.
-   - Search for "Chrome Web Store API" and click **Enable**.
-4. Configure the OAuth consent screen (required before an OAuth client can be created):
-   - Navigate to **APIs & Services → OAuth consent screen**.
-   - Choose **External**, then fill in the app name, user support email, and developer contact email.
-   - Under **Test users**, add the Google account that owns the Chrome Web Store item.
-   - See the testing-mode caveat under `CHROME_REFRESH_TOKEN` below.
-5. Create OAuth credentials:
-   - Navigate to **APIs & Services → Credentials**.
-   - Click **Create Credentials → OAuth client ID**.
-   - Select **Web application** as the application type.
-   - Add `https://developers.google.com/oauthplayground` to **Authorized redirect URIs**. This exact value is required; the scope error described below is unrelated to it, but a missing redirect URI blocks the authorize step outright.
-   - Click **Create**.
-   - Copy the **Client ID** and **Client Secret** shown in the dialog.
+In the Developer Dashboard, switch to the publisher that owns the item if the account has several, then open **Publisher → Settings** and copy the publisher ID.
 
-#### 3. `CHROME_REFRESH_TOKEN`
+#### 3. `CHROME_SERVICE_ACCOUNT_KEY` (preferred)
 
-1. Go to the [OAuth 2.0 Playground](https://developers.google.com/oauthplayground/).
-2. Click the gear icon (top right) and check **Use your own OAuth credentials**.
-3. Set **Access type** to **Offline**. Without this the playground does not return a refresh token.
-4. Enter your `CHROME_CLIENT_ID` and `CHROME_CLIENT_SECRET`, then close the dialog.
-5. In **Step 1**, scroll past the API list to **Input your own scopes** and enter exactly:
-   `https://www.googleapis.com/auth/chromewebstore`
-   Do not select an API from the list instead. A near-miss scope string fails with "your input OAuth2 scope name is invalid or it refers to a newer scope that is outside the domain of this legacy API".
-6. Click **Authorize APIs** and consent with the Google account that owns the Chrome Web Store item. An "unverified app" warning is expected for a self-owned client; continue past it.
-7. In **Step 2**, click **Exchange authorization code for tokens**.
-8. Copy the **Refresh token** value.
+1. In the [Google Cloud Console](https://console.cloud.google.com/), select the project to use. The existing project that already has the Chrome Web Store API enabled is fine. Confirm the project selector shows it.
+2. Under **APIs & Services → Library**, confirm the **Chrome Web Store API** is enabled.
+3. Open **IAM & Admin → Service accounts** (`https://console.cloud.google.com/iam-admin/serviceaccounts`) and click **Create service account**. Give it a name such as `cws-publisher`. Grant no project roles; none are needed.
+4. Open the new service account, go to **Keys → Add key → Create new key**, choose **JSON**, and download it.
+5. Copy the service account's email (`...@<project>.iam.gserviceaccount.com`).
+6. In the Chrome Web Store Developer Dashboard, open the **Account** section and add that email as the service account. Only one service account can be linked per publisher.
+7. Store the key file's full JSON as the `CHROME_SERVICE_ACCOUNT_KEY` secret, then delete the local file.
 
-Testing-mode caveat: an OAuth consent screen left in **Testing** status issues refresh tokens that Google expires after roughly seven days, which shows up later as the `Release` workflow failing on the token exchange. Either publish the consent screen to **In production** (Google may require verification for this scope) or expect to regenerate the refresh token periodically.
+The script signs a short-lived RS256 JWT with the key and exchanges it at `https://oauth2.googleapis.com/token` (JWT bearer grant, scope `https://www.googleapis.com/auth/chromewebstore`). It uses only `node:crypto`, with no extra dependency.
 
-Treat `CHROME_CLIENT_SECRET` and `CHROME_REFRESH_TOKEN` as secrets. Set them through the GitHub repository settings UI, or with `gh secret set`, which prompts for the value instead of taking it on the command line.
+Google also requires 2-step verification on the Google account that owns the publisher in order to publish or update items.
 
-A refresh token from a consent screen in production status does not expire. Store it as the `CHROME_REFRESH_TOKEN` secret.
+#### 4. Legacy OAuth credentials (`CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN`)
+
+API v2 accepts the same `chromewebstore` scope, so the existing OAuth client and refresh token keep working as a fallback. To create them again:
+
+1. In the Google Cloud Console project with the Chrome Web Store API enabled, configure **APIs & Services → OAuth consent screen** (**External**, with the item owner's Google account under **Test users**).
+2. Under **APIs & Services → Credentials**, create an **OAuth client ID** of type **Web application** with `https://developers.google.com/oauthplayground` as an **Authorized redirect URI**, and copy the Client ID and Client Secret.
+3. In the [OAuth 2.0 Playground](https://developers.google.com/oauthplayground/), open the gear icon, tick **Use your own OAuth credentials**, set **Access type** to **Offline**, and enter the client ID and secret.
+4. In **Step 1**, under **Input your own scopes**, enter exactly `https://www.googleapis.com/auth/chromewebstore`. Do not pick an API from the list; a near-miss scope fails with "your input OAuth2 scope name is invalid".
+5. Click **Authorize APIs** with the item owner's account (an "unverified app" warning is expected), then in **Step 2** click **Exchange authorization code for tokens** and copy the **Refresh token**.
+
+Testing-mode caveat: a consent screen in **Testing** issues refresh tokens that expire after roughly seven days, which shows up as `Token exchange failed with HTTP 400: invalid_grant`. This is why the service account is preferred.
 
 ### Release Workflow
 
@@ -109,25 +105,38 @@ The `Release` workflow (`.github/workflows/release.yml`) runs on `v*` tag pushes
 3. Runs tests (`npm test`).
 4. Builds the universal WebExtension (`npm run build`).
 5. Asserts the package (`npm run assert:webextension`).
-6. Publishes to Chrome Web Store (`npm run publish:chrome`).
+6. Publishes to Chrome Web Store (`npm run publish:chrome`). A manual run with **check_only** ticked runs `npm run publish:chrome -- --check` instead.
 
-The `publish-chrome.mjs` script:
-- Validates all four secrets are present.
-- Zips `dist/webextension/` into `episode-roulette-v<version>.zip`.
-- Exchanges the refresh token for an access token via the Google OAuth2 API.
-- Uploads the zip to the Chrome Web Store Upload API, and fails if the returned `uploadState` is not `SUCCESS`.
-- Publishes the uploaded package to the public target using the required URL parameter, `?publishTarget=default`. The v1.1 API is case-sensitive and only accepts `default` or `trustedTesters`; an invalid value or a JSON body returns `400 Invalid Value`.
+The `publish-chrome.mjs` script (requests are built in `scripts/lib/chrome-web-store.mjs`):
+
+- Validates `CHROME_PUBLISHER_ID`, `CHROME_EXTENSION_ID`, and one complete credential set, naming anything missing.
+- Zips `dist/webextension/` into `dist/episode-roulette-v<version>.zip`. This needs the `zip` command, which the Ubuntu runner has.
+- Obtains an access token: the JWT bearer grant for a service account, otherwise the refresh-token grant.
+- Uploads with `POST https://chromewebstore.googleapis.com/upload/v2/publishers/{publisherId}/items/{itemId}:upload`, with the zip as the body. If `uploadState` is `IN_PROGRESS`, it polls `GET .../v2/publishers/{publisherId}/items/{itemId}:fetchStatus` every 5 s, for up to 5 minutes, until `lastAsyncUploadState` is `SUCCEEDED`. Any other state fails the run, and so does an uploaded `crxVersion` that differs from `package.json`.
+- Publishes with `POST .../v2/publishers/{publisherId}/items/{itemId}:publish` and body `{"publishType":"DEFAULT_PUBLISH"}`. This submits the version for review, and the store publishes it automatically once approved. A returned item state of `REJECTED` or `CANCELLED` fails the run; warnings are printed.
+- On any HTTP error, prints the Google error status and message plus a hint. For example, 403 means the service account is not linked in the dashboard, and 404 means the publisher or item ID is wrong.
+
+The item keeps its existing visibility, because the API cannot change visibility. If visibility was changed in the dashboard, publish once manually there before the API can publish again.
 
 The publish step submits the new version for store review. Watch the workflow run, then confirm the version in the developer dashboard.
 
-**API deprecation**: the Chrome Web Store API v1.1 is supported only until 15 October 2026. Before that date, migrate `publish-chrome.mjs` to the v2 API (`chromewebstore.googleapis.com/v2/publishers/{publisherId}/items/{itemId}` with `publishType`), which also supports service accounts.
+### Script Modes
+
+| Command | Effect |
+|---|---|
+| `npm run publish:chrome` | Zip, upload, and submit with `DEFAULT_PUBLISH` |
+| `npm run publish:chrome -- --dry-run` | Build and print every request with secrets and zip bytes redacted; sends nothing. Works without secrets by using placeholders |
+| `npm run publish:chrome -- --check` | Authenticate and print `fetchStatus` only; no upload or publish |
+| `npm run publish:chrome -- --staged` | Submit with `STAGED_PUBLISH`: after approval, the version waits in the dashboard to be published by hand |
 
 ### Manual Publish
 
-You can also publish locally if the four environment variables are set:
+You can also publish locally with the environment variables set and `zip` on the `PATH`. Load the key from its file rather than typing it:
 
 ```bash
-CHROME_EXTENSION_ID=... CHROME_CLIENT_ID=... CHROME_CLIENT_SECRET=... CHROME_REFRESH_TOKEN=... npm run publish:chrome
+export CHROME_PUBLISHER_ID=... CHROME_EXTENSION_ID=...
+export CHROME_SERVICE_ACCOUNT_KEY="$(cat path/to/key.json)"
+npm run build && npm run publish:chrome -- --check && npm run publish:chrome
 ```
 
 ---
