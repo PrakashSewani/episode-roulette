@@ -28,6 +28,12 @@ Chrome loads `dist/webextension/` directly. Safari wraps the byte-identical WebE
 
 The manifest declares an `action` with `default_popup` pointing to `src/popup/index.html`. The popup communicates with the content script through `chrome.tabs.sendMessage` and does not use the background worker; the only background runtime is the permission-free onboarding service worker in `src/background.ts`.
 
+## Keyboard Shortcut and Prime Progress (Phase 16)
+
+`Alt+Shift+R` (suggested, rebindable at `chrome://extensions/shortcuts`) fires the `random-roll` command. `src/background.ts` sends `{ type: 'shortcut' }` to the active tab. `content.ts` handles it in the popup message listener and runs what the visible button would run: a series roll when the title button is live, otherwise a browse pick when the My List, genre, or watchlist button is live. It answers `roll-rejected` (`loading` or `no-button`) and starts nothing when a roll is in flight or no button exists.
+
+During a Prime first roll, each season page's discovery reports `{ current, total }` before collecting. The total comes from the season list persisted in the sessionStorage pending-discovery marker, so it stays stable across the per-season navigations. `content.ts` shows it on the loading button as `Season N of M` through `ButtonController.setProgress`. Netflix discovery never reports progress, so its loading button is unchanged.
+
 The popup shows four status states derived from `content.ts`:
 
 | Status | Condition |

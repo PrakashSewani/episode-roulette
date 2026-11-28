@@ -74,6 +74,7 @@ Role:
 - Declares the approved host allowlist (`*://*.netflix.com/*`, `*://www.primevideo.com/*`) and content-script matching
 - Registers `src/content.ts`
 - Registers the approved onboarding service worker `src/background.ts` (no other background key, no permissions)
+- Declares the single `random-roll` command (suggested `Alt+Shift+R`); `assert-packaging.mjs` rejects any other or `global` command
 
 Must not gain:
 
@@ -96,11 +97,12 @@ Role:
 - The only background runtime: an onboarding hooks service worker
 - Registers the uninstall survey URL with `chrome.runtime.setUninstallURL` at startup and after `onInstalled`
 - Opens `https://episode-roulette.prakashsewani.com/thanks` once when `onInstalled` reports `reason: 'install'`
+- Relays the `random-roll` keyboard command to the active tab as `{ type: 'shortcut' }` (Phase 16, `docs/module-specs/commands.md`); stateless, rejections from tabs without the content script are swallowed
 - Holds no product logic and requests no permissions
 
 Must not gain:
 
-- Product behavior, page observation, discovery, cache, or messaging
+- Product behavior, page observation, discovery, cache, or messaging beyond the shortcut relay
 - Storage, network requests, or extension permissions
 - Any additional background event handling
 
@@ -738,3 +740,14 @@ Read `knowledge-transfer/build-testing-release.md` before changing any of these 
 | Prime provider (routes, discovery, playback, confirmation, restart) | `tests/unit/prime-provider.test.ts` |
 
 `tests/setup.ts` makes connected test elements visible by default because jsdom has no real layout boxes. Do not remove that behavior without accounting for production visibility checks.
+
+## Phase 16 change map (keyboard shortcut and Prime progress)
+
+| Concern | Files |
+|---|---|
+| Command declaration and packaging check | `src/manifest.ts`, `scripts/assert-packaging.mjs` |
+| Relay to the active tab | `src/background.ts` |
+| Shortcut handling (series roll or browse pick; rejects while loading or with no button) | `src/content.ts` `runShortcut()`, `src/types.ts` `PopupMessage` |
+| Progress source (`{ current, total }` from the deduplicated season list or the pending marker) | `src/prime/discovery.ts`, `src/providers/prime-video.ts` |
+| Progress display (`Season N of M`, loading only, cleared by `setState`) | `src/ui/button.ts` `setProgress`, `src/content.ts` `discoverAndCache` |
+| Tests | `tests/unit/background-commands.test.ts`, `tests/unit/button.test.ts`, `tests/unit/prime-provider.test.ts`, `tests/integration/{content,browse}-lifecycle.test.ts` |
