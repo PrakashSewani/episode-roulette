@@ -15,6 +15,10 @@ Return every eligible episode across the supported Prime series seasons or fail 
 7. Retry a failed season once after re-querying controls.
 8. Discard all partial results if any season remains incomplete.
 
+## Progress (Phase 16)
+
+Before collecting a season, discovery calls the optional `onProgress({ current: index + 1, total: seasons.length })`. The count comes from the deduplicated season list: the season links enumerated in rule 1 on the first visit, or the `seasons` array persisted in the pending-discovery marker on later visits. Every page in one roll therefore reports the same `total`. A title with no season links (one implicit season) reports nothing. The callback is purely informational. Discovery never awaits it, and a throwing callback is ignored.
+
 Prime discovery owns no cache. The orchestrator caches only the complete returned `SeriesInfo` under a provider-qualified key.
 
 ## Validation gates

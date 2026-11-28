@@ -115,6 +115,10 @@ On click, the orchestration layer immediately changes the button to `loading` be
 }
 ```
 
+### Loading progress (Phase 16)
+
+`ButtonController.setProgress(text: string | null)` changes only the visible loading text and `aria-label`, for example `Season 3 of 7`, while the state is `loading`. It is ignored in `ready` and `error`. `null` restores `Loading Episode Roulette`. Every `setState` call clears the progress text. The disabled and click-guard behavior is unchanged.
+
 ### Error
 
 The error state remains enabled and clickable. It persists until the user retries, the active title context changes, or the button is removed. Clicking in error state immediately performs `error → loading` and starts a fresh user-requested operation.

@@ -140,6 +140,13 @@ Still open (not covered by this smoke test):
 - The Prime watchlist completeness rule on a watchlist of **20+ items** (the test watchlist had 5) (see `prime-video-watchlist.md`)
 - Wait-time tuning (Netflix short rows about 4.5 s, Prime watchlist at least about 6 s)
 
+### Phase 16 scenarios (approved 2026-11-28)
+
+- Background relay unit tests and content shortcut fixture tests, as listed in `docs/module-specs/commands.md`.
+- Button: `setProgress` shows the text only while loading, and `setState` clears it.
+- Prime discovery: a four-season fixture reports `Season 1 of 4` on the first visit and `Season 3 of 4` from a pending marker at index 2. A title without season links reports nothing. A throwing callback does not fail discovery.
+- Manual: the shortcut on Netflix and Prime series and browse pages, the shortcut while loading, and Prime progress on a multi-season title.
+
 ### 3. Manual Netflix Validation
 
 **What to test**:

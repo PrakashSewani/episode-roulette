@@ -12,7 +12,9 @@ Open the install onboarding page once when the extension is installed, and regis
 2. Open `https://episode-roulette.prakashsewani.com/thanks` in a new tab exactly once, when `chrome.runtime.onInstalled` reports `reason === 'install'`
 3. Fail quietly when either hook is unavailable, so onboarding never affects product behavior
 
-This is the only background runtime in the product. It does not observe pages, discover episodes, hold catalog state, message the content script, read storage, or perform network requests.
+4. Relay the `random-roll` keyboard command to the active tab's content script as `{ type: 'shortcut' }` (Phase 16; full contract in `docs/module-specs/commands.md`)
+
+This is the only background runtime in the product. It does not observe pages, discover episodes, hold catalog state, read storage, or perform network requests. Its only message to a content script is the stateless shortcut relay.
 
 ---
 
@@ -53,6 +55,8 @@ No extension permissions are used.
 |-----|--------------------|
 | `chrome.runtime.setUninstallURL` | none |
 | `chrome.tabs.create` | none — the `tabs` permission only gates sensitive tab properties such as `url` and `title` |
+| `chrome.commands.onCommand` | none — the `commands` manifest key is not a permission |
+| `chrome.tabs.query` / `chrome.tabs.sendMessage` | none — only the tab `id` is read |
 
 `scripts/assert-packaging.mjs` enforces both the zero-permission manifest and this exact background declaration.
 
@@ -88,5 +92,7 @@ CRXJS bundles the TypeScript entry and rewrites the path in the emitted manifest
 - Unit test: `onInstalled` with `reason: 'update'` opens no tab while still registering the uninstall URL
 - Unit test: a missing `setUninstallURL` (Safari) does not throw
 - Unit test: a rejected `tabs.create` produces no unhandled rejection and logs a warning
+
+- Unit tests for the shortcut relay are listed in `docs/module-specs/commands.md`
 
 Live uninstall verification is not automated: the registered URL only fires after a real uninstall of the published extension.

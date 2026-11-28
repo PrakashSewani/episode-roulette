@@ -305,7 +305,7 @@ These selectors were verified on Netflix desktop in July 2026 and remain central
 
 - Core code uses standard DOM APIs, `MutationObserver`, timers, `AbortController`, and content-script APIs supported by both target browsers.
 - Browser-specific packaging files live outside `src/`.
-- One minimal background service worker exists for the onboarding hooks only (install and uninstall redirects). It carries no product logic and requests no permissions — see `docs/module-specs/background.ts.md`.
+- One minimal background service worker exists for the onboarding hooks (install and uninstall redirects) and the stateless keyboard-shortcut relay. It carries no product logic and requests no permissions — see `docs/module-specs/background.ts.md`.
 - Browser-specific runtime branches require a documented incompatibility and approval; none are currently planned.
 - Safari for iOS/iPadOS is outside first-release scope because mobile Netflix layouts and packaging have not been observed or tested.
 
@@ -326,9 +326,13 @@ The extension ships exactly one background service worker (`src/background.ts`),
 - registering the uninstall survey URL through `chrome.runtime.setUninstallURL`;
 - opening the install page once when `chrome.runtime.onInstalled` reports a fresh install.
 
-The worker holds no product logic. It does not observe pages, discover episodes, cache catalogs, message the content script, read storage, or issue network requests. It requests no extension permissions, because neither `setUninstallURL` nor `tabs.create` requires one. The full contract is in `docs/module-specs/background.ts.md`.
+Since Phase 16 it also relays the `random-roll` keyboard command (`chrome.commands`, suggested `Alt+Shift+R`) to the active tab as a stateless `{ type: 'shortcut' }` message; the content script runs what its visible button would run (`docs/module-specs/commands.md`).
+
+The worker holds no product logic. It does not observe pages, discover episodes, cache catalogs, read storage, or issue network requests. It requests no extension permissions, because none of `setUninstallURL`, `tabs.create`, `tabs.query`, `tabs.sendMessage`, or `commands` requires one. The full contract is in `docs/module-specs/background.ts.md`.
 
 This is a deliberate, narrow exception to the content-script-only architecture. Any further background responsibility needs the same treatment: a documented responsibility, an updated architecture section, and package assertions that fail on anything unapproved. `scripts/assert-packaging.mjs` enforces the exact background declaration and still rejects every extension permission.
+
+**Prime discovery progress (Phase 16)**: `ProviderRuntime.discoverEpisodes` takes an optional `onProgress(progress: DiscoveryProgress)` callback. Prime discovery reports the season it is collecting; `content.ts` forwards it to `ButtonController.setProgress`, so the loading button reads `Season 3 of 7`. Netflix discovery never calls it.
 
 ---
 

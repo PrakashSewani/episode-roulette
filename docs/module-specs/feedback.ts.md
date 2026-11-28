@@ -34,6 +34,8 @@ controller.setState('loading')
 
 ---
 
+Prime first-roll progress (Phase 16) is button text owned by `button.ts` (`setProgress`). `feedback.ts` shows no progress toast.
+
 ## Error Feedback
 
 When something goes wrong, `content.ts` updates the button and separately calls this module for the toast:

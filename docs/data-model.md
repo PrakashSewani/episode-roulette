@@ -299,6 +299,22 @@ class TitleOpenError extends Error {
 
 Like `Episode`, `BrowseTitle` never holds DOM references, `/watch/` URLs with tracking context (`tctx`), or session identifiers.
 
+### Phase 16 types (approved 2026-11-28)
+
+```typescript
+interface DiscoveryProgress {
+  current: number // 1-based season being collected
+  total: number   // seasons in this roll's deduplicated season list
+}
+
+// ProviderRuntime.discoverEpisodes(context, root, signal, onProgress?: (progress: DiscoveryProgress) => void)
+// ButtonController.setProgress(text: string | null): void
+
+type PopupMessage = { type: 'getStatus' } | { type: 'roll' } | { type: 'shortcut' }
+```
+
+`shortcut` reuses the `roll-accepted` / `roll-rejected` responses (`reason`: `'loading'` or `'no-button'`).
+
 ### NavigationEvent
 
 Neutral events emitted by the SPA observer. These events never classify content.

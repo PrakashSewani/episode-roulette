@@ -355,6 +355,14 @@ A rejected roll never starts discovery or playback. An accepted roll reuses the 
 
 The `ButtonController.getState()` accessor exposes the current `ButtonState` (`ready`, `loading`, or `error`) without changing any button behavior.
 
+### `shortcut` (Phase 16)
+
+Sent by the background relay for the `random-roll` keyboard command. It runs what a click on the page's visible button would run: a series roll (same steps as the popup `roll`) or a browse pick (same steps as the browse button click). It responds `roll-accepted`, `roll-rejected` with `loading`, or `roll-rejected` with `no-button`. The full table is in `docs/module-specs/commands.md`. A shortcut while either button is loading never starts a second operation.
+
+### Discovery progress (Phase 16)
+
+`discoverAndCache` passes `onProgress` to `provider.discoverEpisodes`. Each call, while the context and root are still current and the active button is the one that started the roll, calls `controller.setProgress(`Season ${current} of ${total}`)`. Progress is never shown for a cached catalog. Any later `setState` clears it.
+
 ---
 
 ## Testing
