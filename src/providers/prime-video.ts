@@ -1,4 +1,5 @@
 import type {
+  BrowseCapability,
   ButtonPlacement,
   DetectionResult,
   Episode,
@@ -22,6 +23,7 @@ import {
   PRIME_PLAYER_SURFACE,
   PRIME_PLAYER_TIMING,
   PRIME_PLAYER_TITLE,
+  PRIME_WATCHLIST_TITLE,
 } from '../prime/selectors'
 import {
   clearObservation,
@@ -30,7 +32,13 @@ import {
   start as startObserver,
   stop as stopObserver,
 } from '../prime/observer'
-import { PlaybackResolutionError, PlaybackTimeoutError } from '../types'
+import { PlaybackResolutionError, PlaybackTimeoutError, TitleOpenError } from '../types'
+import {
+  collectWatchlist,
+  getWatchlistContext,
+  openWatchlistTitle,
+  resolveWatchlistRoot,
+} from '../prime/watchlist'
 import {
   PENDING_DISCOVERY_KEY,
   PENDING_PLAYBACK_KEY,
@@ -159,8 +167,60 @@ async function closeOpenPlayer(signal: AbortSignal): Promise<void> {
   }
 }
 
+const BROWSE_PLACEMENT_TIMEOUT_MS = 5_000
+
+const primeBrowse: BrowseCapability = {
+  getBrowseContext: getWatchlistContext,
+
+  resolveBrowseRoot() {
+    return resolveWatchlistRoot()
+  },
+
+  async waitForBrowsePlacement(_context, root, signal): Promise<ButtonPlacement | null> {
+    const heading = await waitForElement<HTMLElement>(
+      [PRIME_WATCHLIST_TITLE],
+      BROWSE_PLACEMENT_TIMEOUT_MS,
+      root,
+      signal,
+    )
+    if (heading === null || heading.parentElement === null) return null
+    return {
+      spawnRoot: heading.parentElement,
+      place(button) {
+        if (!heading.isConnected || heading.parentElement === null) {
+          throw new PlaybackResolutionError('Prime watchlist heading is no longer available')
+        }
+        button.dataset.provider = 'prime-video'
+        heading.parentElement.insertBefore(button, heading.nextSibling)
+      },
+    }
+  },
+
+  collectBrowseTitles(context, root, signal) {
+    return collectWatchlist(context, root, signal)
+  },
+
+  openBrowseTitle(title, _context, root, signal, assertCurrent, beforeClick) {
+    return openWatchlistTitle(title, root, signal, assertCurrent, beforeClick)
+  },
+
+  async playPickedMovie(root, signal, assertCurrent) {
+    const plays = [...root.querySelectorAll<HTMLElement>(PRIME_MAIN_PLAY)].filter(visible)
+    if (plays.length !== 1) {
+      // No native play control: rent-only, unavailable, or an unavailable series.
+      throw new TitleOpenError('not-playable', 'The picked Prime title has no native play control')
+    }
+    signal.throwIfAborted()
+    assertCurrent()
+    await closeOpenPlayer(signal)
+    assertCurrent()
+    plays[0]!.click()
+  },
+}
+
 const primeRuntime: ProviderRuntime = {
   id: 'prime-video',
+  browse: primeBrowse,
 
   matches(url) {
     return new URL(url).hostname === PRIME_HOST

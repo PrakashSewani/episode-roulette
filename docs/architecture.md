@@ -115,6 +115,12 @@ Prime Video is an implemented, live-validated provider. Safari Prime support rem
 | Prime Identity | `src/prime/identity.ts` | Prime durable episode parsing and live matching | `prime/selectors.ts`, `dom-utils.ts`, `types.ts` |
 | Prime Pending | `src/prime/pending.ts` | Short-lived pending-playback marker across navigation | `types.ts` |
 | Prime Provider | `src/providers/prime-video.ts` | Prime adapter: discovery, playback, confirmation, restart, placement | All `prime/*` modules |
+| Browse Routes | `src/netflix/browse-routes.ts` | My List and genre route identity and page-root resolution | `selectors.ts`, `types.ts` |
+| Browse Collector | `src/netflix/browse-collector.ts` | Complete distinct-title collection from wrapping, recycled carousel rows | `browse-routes.ts`, `selectors.ts`, `dom-utils.ts`, `types.ts` |
+| Browse Opener | `src/netflix/browse-opener.ts` | Re-resolve the picked card and click its native open control | `browse-collector.ts`, `selectors.ts`, `dom-utils.ts`, `types.ts` |
+| Movie Playback | `src/netflix/movie-playback.ts` | Click the picked movie's scoped native Play control | `selectors.ts`, `dom-utils.ts`, `types.ts` |
+| Prime Watchlist (Phase 15) | `src/prime/watchlist.ts` | Prime watchlist route, root, placement anchor, complete-or-fail card collection, and card opening | `prime/routes.ts`, `prime/selectors.ts`, `types.ts` |
+| Pick Intent | `src/engine/pick-intent.ts` | In-memory pending auto-action across the browse-to-title navigation | `types.ts` |
 | Types | `src/types.ts` | Shared TypeScript interfaces | None |
 
 ---
@@ -342,6 +348,38 @@ This is a deliberate, narrow exception to the content-script-only architecture. 
 
 ---
 
+### 16. Browse Random Title (Phase 14, approved 2026-11-28)
+
+**Decision**: On Netflix My List (`/browse/my-list`) and genre pages (`/browse/genre/<id>`), a `Random Title` button collects the **complete** set of distinct titles the page offers (the "My List" row on My List; every row except Continue Watching on a genre page), picks one uniformly at random, and opens it through Netflix's native card action. A pending pick intent then carries the user's request across the SPA navigation. A picked series automatically runs the unchanged Random Episode flow (complete-catalog discovery, uniform roll, playback, `/watch/` confirmation, restart). A picked movie starts native playback through its scoped Play control.
+
+**Rationale**: These are the two most-requested features from the website ("Shuffle entire watchlist" and "Genre-based random picks"). Reusing the title-page flow for the series leg keeps one playback contract and one complete-catalog policy.
+
+**Rules**:
+
+- Browse collection is complete-or-fail, like episode discovery. A partial set is never randomized. Distinct titles are keyed by Netflix title ID.
+- Netflix browse rows are wrapping carousels that recycle a window of slots (observed live 2026-11-28). A row is complete when its circular successor chain closes after paging with the native right button. Rows of a genre page are paged concurrently.
+- Genre pages lazy-load rows through a sentinel. Scrolling the page document to the sentinel until it is removed is an explicit, browse-page-only exception to Decision 10's no-document-scroll rule, which still governs the detail modal. The vertical scroll position is restored after non-abort outcomes.
+- My List collects only the row headed `My List`. Genre pages collect every row except Continue Watching (`progress-card` rows); personalized rows are included (approved 2026-11-28). The billboard is never collected.
+- Title and browse operation contexts are mutually exclusive and share one generation counter. An open details overlay (`jbv`) always takes precedence over the browse surface.
+- The pick intent is in memory only, with a 15 s TTL. It is consumed once by the matching title context and dropped by any other navigation.
+- No browse catalog is cached, and no pick or playback history is kept.
+- Prime category pages are out of scope. The capability is optional on `ProviderRuntime`, and Prime does not implement it.
+- The manifest host allowlist and permissions do not change.
+
+Specs: `module-specs/browse-routes.ts.md`, `browse-collector.ts.md`, `browse-opener.ts.md`, `pick-intent.ts.md`, `movie-playback.ts.md`, `browse-button.md`, and the draft sections in `content.ts.md`, `button.ts.md`, and `provider-contract.md`.
+
+---
+
+### 17. Prime Watchlist Random Title (Phase 15)
+
+**Decision**: The Prime provider implements the same optional browse capability as Netflix, for `/mystuff/watchlist` and its `all`, `movie`, and `tv` filter routes only. All orchestration, the pick intent, the button, and the error dispatch are the Phase 14 shared layer, unchanged. The watchlist is a real grid (observed live). Completeness is proven by contiguous absolute `data-card-position` values, accumulated across scroll positions. `Unentitled` cards are excluded. Cards without an entitlement attribute are provisional and fail with `not-playable` if the opened page has no native play control. A series card opens one season's detail page, where the existing Prime discovery already traverses every season.
+
+**Rationale**: Reuse keeps one lifecycle, one intent hand-off, and one cache and playback contract across providers, with Prime-specific DOM rules isolated in `src/prime/watchlist.ts`. Spec: `module-specs/prime-video-watchlist.md`.
+
+---
+
+
+
 ## Multi-Provider Contract — Approved Prime Scope
 
 ### Provider selection
@@ -411,13 +449,18 @@ src/
 │   ├── selectors.ts         # DOM selector configuration
 │   ├── dom-utils.ts         # Resilient DOM query helpers
 │   ├── season-controller.ts # Shared Netflix season interaction
-│   └── episode-identity.ts  # Shared episode identity parsing
+│   ├── episode-identity.ts  # Shared episode identity parsing
+│   ├── browse-routes.ts     # My List / genre route and page root
+│   ├── browse-collector.ts  # Complete carousel collection
+│   ├── browse-opener.ts     # Open the picked title natively
+│   └── movie-playback.ts    # Picked-movie native Play
 ├── prime/
 │   ├── routes.ts            # Prime URL identity and detail-root resolution
 │   ├── observer.ts          # Prime neutral observation
 │   ├── selectors.ts         # Prime DOM selector configuration
 │   ├── discovery.ts         # Prime complete eligible-catalog discovery
 │   ├── identity.ts          # Prime durable episode identity
+│   ├── watchlist.ts         # Phase 15 watchlist collection and opening
 │   └── pending.ts           # Pending-playback marker
 ├── discovery/
 │   ├── season-traverser.ts  # Season traversal and episode discovery
@@ -433,7 +476,8 @@ src/
 └── engine/
     ├── randomizer.ts        # Random selection
     ├── navigator.ts         # Playback navigation
-    └── restart.ts           # Scrub-to-start after /watch/
+    ├── restart.ts           # Scrub-to-start after /watch/
+    └── pick-intent.ts       # Pending browse-pick auto-action
 
 icons/                        # Dice logo PNGs (generated from dice.svg)
 safari/                      # macOS Safari Web Extension Xcode wrapper (publishing deferred)

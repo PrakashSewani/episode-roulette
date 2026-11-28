@@ -25,7 +25,7 @@ import { Episode } from '../types'
  * @returns One randomly selected episode
  * @throws Error if episodes array is empty
  */
-export function pickRandom(episodes: Episode[]): Episode
+export function pickRandom<T>(items: T[]): T
 ```
 
 ---
@@ -33,12 +33,12 @@ export function pickRandom(episodes: Episode[]): Episode
 ## Implementation
 
 ```typescript
-export function pickRandom(episodes: Episode[]): Episode {
-  if (episodes.length === 0) {
+export function pickRandom<T>(items: T[]): T {
+  if (items.length === 0) {
     throw new Error('Cannot pick random episode from empty array')
   }
-  const index = Math.floor(Math.random() * episodes.length)
-  return episodes[index]
+  const index = Math.floor(Math.random() * items.length)
+  return items[index]
 }
 ```
 
@@ -70,3 +70,7 @@ export function pickRandom(episodes: Episode[]): Episode {
 - Unit test: Returns element from array
 - Unit test: Throws on empty array
 - Unit test: Distribution is roughly uniform (statistical test over many calls)
+
+## Generic Use (Phase 14, 2026-11-28)
+
+`pickRandom` is generic over the item type. Phase 14 reuses it unchanged for uniform selection over distinct `BrowseTitle` records. Behavior, the empty-array error, and the no-history rule are identical for episodes and titles.

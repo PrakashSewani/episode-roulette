@@ -204,6 +204,85 @@ export const PLAYER_TIMELINE = {
 
 There is no `EPISODE_LINK` selector. No anchor was present inside the observed Netflix desktop episode row in July 2026, and playback re-resolves and clicks the current live row instead of navigating to a URL.
 
+### Browse Surfaces (Phase 14, approved 2026-11-28)
+
+Observed live on 2026-11-28 (`selectors-reference.md`). Each list has one observed selector. Fallbacks are added only from later evidence.
+
+```typescript
+export const BROWSE_MY_NETFLIX_PAGE = {
+  name: 'My Netflix Page Root',
+  selectors: ['[data-uia="my-netflix"]'],
+}
+
+export const BROWSE_GENRE_PAGE = {
+  name: 'Genre Page Root',
+  selectors: ['[data-uia="genre-page"]'],
+}
+
+export const BROWSE_PAGE_SECTIONS = {
+  name: 'Browse Page Sections',
+  selectors: ['[data-uia="browse-page-sections"]'],
+}
+
+export const BROWSE_PAGE_SENTINEL = {
+  name: 'Browse Page Lazy-Load Sentinel',
+  selectors: ['[data-uia="browse-page+sentinel"]'],
+}
+
+export const BROWSE_ROW = {
+  name: 'Browse Carousel Row',
+  selectors: ['section[data-uia^="carousel-row-section-"]'],
+}
+
+export const BROWSE_ROW_HEADING = {
+  name: 'Browse Row Heading',
+  selectors: ['h2'],
+}
+
+export const BROWSE_ROW_SCROLLER = {
+  name: 'Browse Row Scroller',
+  selectors: ['[data-uia="carousel-scroller"]'],
+}
+
+export const BROWSE_ROW_SLOT = {
+  name: 'Browse Row Virtual Slot',
+  selectors: ['[data-virtual-slot]'],
+}
+
+export const BROWSE_ROW_NEXT = {
+  name: 'Browse Row Next Button',
+  selectors: ['button[data-uia="carousel-hawkins-right-button"]'],
+}
+
+export const BROWSE_TITLE_CARD = {
+  name: 'Browse Title Card',
+  selectors: [
+    'a[data-uia="standard-card"]',
+    'a[data-uia="ranked-card"]',
+    'a[data-uia="progress-card"]',
+  ],
+}
+
+export const BROWSE_PROGRESS_CARD = {
+  name: 'Continue Watching Card',
+  selectors: ['[data-uia="progress-card"]'],
+}
+
+export const GENRE_PAGE_HEADER = {
+  name: 'Genre Page Header',
+  selectors: ['[data-uia="page-header"]'],
+}
+
+export const GENRE_PAGE_TITLE = {
+  name: 'Genre Page Title',
+  selectors: ['h1[data-uia="page-header+title"]'],
+}
+```
+
+`BROWSE_ROW_HEADING` is always queried inside one `BROWSE_ROW`. The My List row is the unique row whose normalized heading text is exactly `My List`. That text match is an English-UI contract, like the season-count parser. `BROWSE_PROGRESS_CARD` marks Continue Watching rows, which are excluded from genre collection.
+
+---
+
 ---
 
 ## Usage

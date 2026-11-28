@@ -1,12 +1,19 @@
 import { logError, logInfo, logWarning } from './debug'
 import { getProvider } from './providers'
 import {
+  BrowseCollectionIncompleteError,
   CacheValidationMismatchError,
   DiscoveryIncompleteError,
   getCatalogKey,
   NoEpisodesError,
+  NoTitlesError,
   PlaybackResolutionError,
   PlaybackTimeoutError,
+  TitleOpenError,
+  type BrowseContext,
+  type BrowseTitle,
+  type PendingRepick,
+  type BrowseOperationContext,
   type CatalogKey,
   type Episode,
   type OperationContext,
@@ -25,9 +32,21 @@ import { injectStyles, removeStyles } from './ui/styles'
 import { buildReportUrl } from './report'
 import { pickRandom } from './engine/randomizer'
 import { seekToBeginning } from './engine/restart'
+import {
+  armPickIntent,
+  clearPendingRepick,
+  clearPickIntent,
+  consumePendingRepick,
+  consumePickIntent,
+  planRepick,
+  resetPickState,
+  withoutDropped,
+} from './engine/pick-intent'
 
 const DETECTION_TIMEOUT_MS = 5_000
 const PENDING_RESTART_WINDOW_MS = 15_000
+const BROWSE_OPEN_CONFIRMATION_MS = 5_000
+const BROWSE_BUTTON_LABEL = 'Random Title'
 
 let started = false
 let generation = 0
@@ -41,6 +60,11 @@ let buttonController: ButtonController | null = null
 let restartController: AbortController | null = null
 let pendingRestartUntil = 0
 const catalogCache = new Map<CatalogKey, SeriesInfo>()
+let activeBrowse: BrowseOperationContext | null = null
+let browseProvider: ProviderRuntime | null = null
+let browseRoot: HTMLElement | null = null
+let browseButton: ButtonController | null = null
+let browseTimer: number | null = null
 
 function isCurrent(context: OperationContext): boolean {
   return !context.controller.signal.aborted
@@ -58,6 +82,23 @@ function clearDetectionTimer(): void {
 
 function expireDetection(context: OperationContext): void {
   if (!isCurrent(context) || seriesConfirmed) {
+    return
+  }
+
+  if (context.autoAction === 'browse-pick') {
+    // A browse pick opened a title that never showed episodic UI: a movie.
+    context.autoAction = undefined
+    activeProvider?.clearObservation()
+    clearDetectionTimer()
+    const root = activeRoot
+    if (root !== null && root.isConnected) {
+      void runPickedMovie(context, root)
+    } else {
+      showTitleSideError(
+        context,
+        new TitleOpenError('root-timeout', 'The picked title did not open'),
+      )
+    }
     return
   }
 
@@ -135,6 +176,18 @@ function startRestartSeek(): void {
 }
 
 function errorMessage(error: unknown): string {
+  if (error instanceof BrowseCollectionIncompleteError) {
+    return 'Could not load the whole list. Try again.'
+  }
+  if (error instanceof NoTitlesError) {
+    return 'No titles found'
+  }
+  if (error instanceof TitleOpenError && error.reason === 'not-playable') {
+    return "This title isn't available to play right now."
+  }
+  if (error instanceof TitleOpenError) {
+    return 'Could not open the picked title. Try again.'
+  }
   if (error instanceof DiscoveryIncompleteError) {
     return 'Could not load all seasons. Try again.'
   }
@@ -358,6 +411,8 @@ async function injectSeriesButton(
       state: controller.getState(),
     })
     controller.onClick(() => {
+      clearPickIntent()
+      clearPendingRepick()
       logInfo('In-page Random Episode clicked', {
         state: controller.getState(),
         titleId: context.title.titleId,
@@ -374,6 +429,11 @@ async function injectSeriesButton(
       // navigate to another season and restart the trailer autoplay.
       void resumePendingPlayback(context, root, controller, pendingEpisode, provider)
     } else if (provider.hasPendingOperation()) {
+      void runPlayback(context, root, controller)
+    } else if (context.autoAction === 'browse-pick') {
+      // A browse pick opened this series: run the unchanged complete-catalog roll.
+      context.autoAction = undefined
+      logInfo('Browse pick auto-roll starting', { titleId: context.title.titleId })
       void runPlayback(context, root, controller)
     }
   } catch (error) {
@@ -459,7 +519,11 @@ function invalidateActiveContext(): void {
   clearDetectionTimer()
 }
 
-function beginTitleContext(title: TitleContext, detectionDeadline: number): void {
+function beginTitleContext(
+  title: TitleContext,
+  detectionDeadline: number,
+  inherited?: Pick<OperationContext, 'autoAction' | 'browsePick'>,
+): void {
   logInfo('Begin title context', {
     titleId: title.titleId,
     source: title.source,
@@ -476,6 +540,17 @@ function beginTitleContext(title: TitleContext, detectionDeadline: number): void
   }
 
   activeContext = context
+  if (inherited !== undefined) {
+    context.autoAction = inherited.autoAction
+    context.browsePick = inherited.browsePick
+  } else {
+    const intent = consumePickIntent(title.provider, title.titleId)
+    if (intent !== null) {
+      context.autoAction = 'browse-pick'
+      context.browsePick = intent
+      showStatusToast(intent.name === null ? 'Picked a title' : `Picked ${intent.name}`)
+    }
+  }
   scheduleDetectionExpiry(context)
   locateAndObserveRoot(context)
 }
@@ -491,7 +566,10 @@ function replaceTitleRoot(context: OperationContext): void {
     return
   }
 
-  beginTitleContext(title, detectionDeadline)
+  beginTitleContext(title, detectionDeadline, {
+    autoAction: context.autoAction,
+    browsePick: context.browsePick,
+  })
 }
 
 function handleRouteChange(url: string): void {
@@ -499,6 +577,8 @@ function handleRouteChange(url: string): void {
   const provider = getProvider(url)
   logInfo('Route change', { url, pathname, provider: provider?.id ?? null })
   if (pathname.startsWith('/watch/')) {
+    invalidateBrowse()
+    clearPickIntent()
     const fromRandomRoll = consumePendingRestart()
     provider?.notifyRouteChange(url)
     if (fromRandomRoll) startRestartSeek()
@@ -511,11 +591,22 @@ function handleRouteChange(url: string): void {
 
   const title = provider?.getTitleContext(url) ?? null
   if (title === null || provider === null) {
+    const browse = provider?.browse?.getBrowseContext(url) ?? null
+    if (browse !== null && provider !== null) {
+      clearPendingRestart()
+      clearPickIntent()
+      handleBrowseRoute(provider, browse)
+      return
+    }
     logInfo('No supported provider title context on route; clearing active work')
     clearPendingRestart()
+    clearPickIntent()
+    invalidateBrowse()
     invalidateActiveContext()
     return
   }
+
+  invalidateBrowse()
 
   if (
     activeContext !== null
@@ -573,6 +664,11 @@ function handlePageChange(event: PageChangeEvent): void {
     return
   }
 
+  if (activeBrowse !== null && event.generation === activeBrowse.generation) {
+    handleBrowsePageEvent(activeBrowse, event.type)
+    return
+  }
+
   const context = activeContext
   if (context === null || event.generation !== context.generation) {
     logInfo('Ignoring stale page event', {
@@ -620,6 +716,333 @@ function handlePageChange(event: PageChangeEvent): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Browse Random Title (Netflix My List and genre pages)
+// ---------------------------------------------------------------------------
+
+function isBrowseCurrent(context: BrowseOperationContext): boolean {
+  return !context.controller.signal.aborted
+    && activeBrowse?.generation === context.generation
+    && activeBrowse.browse.provider === context.browse.provider
+    && activeBrowse.browse.kind === context.browse.kind
+    && activeBrowse.browse.browseId === context.browse.browseId
+}
+
+function assertBrowseCurrent(context: BrowseOperationContext, root: HTMLElement): void {
+  if (!isBrowseCurrent(context) || browseRoot !== root) {
+    throw new DOMException('The operation was aborted.', 'AbortError')
+  }
+}
+
+function browseReportId(browse: BrowseContext): string {
+  return browse.kind === 'my-list' ? 'my-list' : `${browse.kind}-${browse.browseId}`
+}
+
+function clearBrowseTimer(): void {
+  if (browseTimer !== null) {
+    window.clearTimeout(browseTimer)
+    browseTimer = null
+  }
+}
+
+function invalidateBrowse(): void {
+  if (activeBrowse === null && browseButton === null) {
+    return
+  }
+  logInfo('Invalidating browse context', {
+    kind: activeBrowse?.browse.kind ?? null,
+    generation: activeBrowse?.generation ?? null,
+  })
+  activeBrowse?.controller.abort()
+  browseProvider?.clearObservation()
+  generation += 1
+  browseButton?.remove()
+  browseButton = null
+  activeBrowse = null
+  browseProvider = null
+  browseRoot = null
+  clearBrowseTimer()
+}
+
+function expireBrowse(context: BrowseOperationContext): void {
+  if (!isBrowseCurrent(context) || browseRoot !== null) {
+    return
+  }
+  logInfo('Browse root not found before deadline', { kind: context.browse.kind })
+  browseProvider?.clearObservation()
+  clearBrowseTimer()
+}
+
+function beginBrowseContext(provider: ProviderRuntime, browse: BrowseContext): void {
+  invalidateActiveContext()
+  invalidateBrowse()
+  browseProvider = provider
+  const context: BrowseOperationContext = {
+    browse,
+    generation,
+    controller: new AbortController(),
+    detectionDeadline: performance.now() + DETECTION_TIMEOUT_MS,
+  }
+  activeBrowse = context
+  logInfo('Begin browse context', { kind: browse.kind, browseId: browse.browseId, generation })
+  browseTimer = window.setTimeout(() => expireBrowse(context), DETECTION_TIMEOUT_MS)
+  locateBrowseRoot(context)
+}
+
+function handleBrowseRoute(provider: ProviderRuntime, browse: BrowseContext): void {
+  if (
+    activeBrowse !== null
+    && browseProvider === provider
+    && activeBrowse.browse.kind === browse.kind
+    && activeBrowse.browse.browseId === browse.browseId
+  ) {
+    // Query-only change (for example a genre breadcrumb): keep the context.
+    activeBrowse.browse = { ...activeBrowse.browse, url: browse.url }
+    if (browseRoot !== null && browseRoot.isConnected) {
+      provider.observeTitleRoot(browseRoot, activeBrowse.generation)
+    } else {
+      locateBrowseRoot(activeBrowse)
+    }
+    return
+  }
+  beginBrowseContext(provider, browse)
+}
+
+function locateBrowseRoot(context: BrowseOperationContext): void {
+  const provider = browseProvider
+  const capability = provider?.browse
+  if (!isBrowseCurrent(context) || provider === null || capability === undefined) {
+    return
+  }
+  if (performance.now() >= context.detectionDeadline) {
+    expireBrowse(context)
+    return
+  }
+
+  const root = capability.resolveBrowseRoot(context.browse)
+  if (root === null) {
+    browseRoot = null
+    provider.observeForTitleRoot(context.generation)
+    return
+  }
+
+  browseRoot = root
+  clearBrowseTimer()
+  provider.observeTitleRoot(root, context.generation)
+  void injectBrowseButton(context, root)
+}
+
+function handleBrowsePageEvent(
+  context: BrowseOperationContext,
+  type: 'title-dom-changed' | 'title-root-removed',
+): void {
+  if (type === 'title-root-removed') {
+    const provider = browseProvider
+    if (provider === null) return
+    logInfo('Browse root removed; restarting browse context')
+    beginBrowseContext(provider, context.browse)
+    return
+  }
+  if (browseRoot === null) {
+    locateBrowseRoot(context)
+  }
+}
+
+async function injectBrowseButton(
+  context: BrowseOperationContext,
+  root: HTMLElement,
+): Promise<void> {
+  const capability = browseProvider?.browse
+  if (capability === undefined) return
+  try {
+    const controller = await injectButton(
+      root,
+      capability.waitForBrowsePlacement(context.browse, root, context.controller.signal),
+      context.controller.signal,
+      { label: BROWSE_BUTTON_LABEL, surface: 'browse' },
+    )
+    if (!isBrowseCurrent(context) || browseRoot !== root) {
+      controller?.remove()
+      return
+    }
+    browseButton = controller
+    if (controller === null) {
+      logWarning('Browse button placement unavailable')
+      return
+    }
+    controller.onClick(() => {
+      clearPendingRepick()
+      void runBrowsePick(context, root, controller)
+    })
+    const repick = consumePendingRepick(browseKeyOf(context.browse))
+    if (repick !== null) {
+      logInfo('Resuming bounded re-pick', { repicks: repick.repicks, remaining: repick.candidates.length })
+      void runBrowsePick(context, root, controller, repick)
+    }
+  } catch (error) {
+    if (!isAbortError(error)) {
+      logError('Failed to inject browse button', error)
+    }
+  }
+}
+
+function waitForTitleOpen(context: BrowseOperationContext): Promise<void> {
+  const signal = context.controller.signal
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('The operation was aborted.', 'AbortError'))
+  }
+  return new Promise((_resolve, reject) => {
+    const onAbort = (): void => {
+      window.clearTimeout(timer)
+      reject(new DOMException('The operation was aborted.', 'AbortError'))
+    }
+    // The matching title route invalidates this browse context (abort). If the
+    // context is still current after the window, the overlay never opened.
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      reject(new TitleOpenError('open-timeout', 'The picked title did not open'))
+    }, BROWSE_OPEN_CONFIRMATION_MS)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+async function runBrowsePick(
+  context: BrowseOperationContext,
+  root: HTMLElement,
+  controller: ButtonController,
+  repick?: PendingRepick,
+): Promise<void> {
+  const capability = browseProvider?.browse
+  if (capability === undefined) return
+  if (repick === undefined) dismissToast()
+  clearPickIntent()
+  controller.setState('loading')
+  const signal = context.controller.signal
+  const browseKey = browseKeyOf(context.browse)
+  try {
+    let candidates: BrowseTitle[]
+    if (repick !== undefined) {
+      // Re-pick after an unplayable title: skip collection, use this roll's rest.
+      candidates = withoutDropped(browseKey, repick.candidates)
+    } else {
+      const catalog = await capability.collectBrowseTitles(context.browse, root, signal)
+      candidates = withoutDropped(browseKey, catalog.titles)
+    }
+    assertBrowseCurrent(context, root)
+    if (candidates.length === 0) {
+      throw new NoTitlesError('No playable titles remain on this page')
+    }
+    const title = pickRandom(candidates)
+    logInfo('Browse pick selected', {
+      kind: context.browse.kind,
+      titleId: title.titleId,
+      poolSize: candidates.length,
+      repicks: repick?.repicks ?? 0,
+    })
+    await capability.openBrowseTitle(
+      title,
+      context.browse,
+      root,
+      signal,
+      () => assertBrowseCurrent(context, root),
+      () => armPickIntent({
+        provider: context.browse.provider,
+        titleId: title.titleId,
+        source: context.browse.kind,
+        name: title.name,
+        browseKey,
+        candidates,
+        repicks: repick?.repicks ?? 0,
+      }),
+    )
+    await waitForTitleOpen(context)
+  } catch (error) {
+    if (isAbortError(error)) return
+    clearPickIntent()
+    logError('Browse pick failed', error)
+    if (isBrowseCurrent(context) && browseRoot === root && browseButton === controller) {
+      const message = errorMessage(error)
+      controller.setState('error', message)
+      showErrorToast(message, {
+        action: {
+          label: 'Report',
+          href: buildReportUrl({
+            provider: context.browse.provider,
+            titleId: browseReportId(context.browse),
+            error,
+          }),
+        },
+      })
+    }
+  }
+}
+
+function showTitleSideError(context: OperationContext, error: unknown): void {
+  if (!isCurrent(context)) return
+  showErrorToast(errorMessage(error), { action: reportAction(context, error) })
+}
+
+/** Identity-only marker for the provider's /watch/ confirmation waiter; never cached. */
+function movieConfirmationMarker(context: OperationContext): Episode {
+  return {
+    provider: context.title.provider,
+    seriesId: context.title.titleId,
+    seasonKey: 'browse-pick-movie',
+    seasonLabel: '',
+    seasonNumber: null,
+    episodeIndex: 0,
+    episodeNumber: null,
+    title: '',
+    normalizedTitle: null,
+    discoveredSeasonEpisodeCount: 0,
+  }
+}
+
+async function runPickedMovie(context: OperationContext, root: HTMLElement): Promise<void> {
+  const provider = activeProvider
+  const capability = provider?.browse
+  if (provider === null || capability === undefined) return
+  try {
+    await capability.playPickedMovie(
+      root,
+      context.controller.signal,
+      () => assertCurrent(context, root),
+    )
+    logInfo('Picked movie Play clicked; waiting for /watch/')
+    await provider.waitForPlaybackConfirmation(
+      movieConfirmationMarker(context),
+      context.controller.signal,
+    )
+  } catch (error) {
+    if (isAbortError(error)) return
+    if (
+      error instanceof TitleOpenError
+      && error.reason === 'not-playable'
+      && context.browsePick !== undefined
+      && isCurrent(context)
+    ) {
+      const next = planRepick(context.browsePick)
+      if (next !== null) {
+        logInfo('Picked title unplayable; returning to re-pick', {
+          titleId: context.title.titleId,
+          repicks: next.repicks,
+          remaining: next.candidates.length,
+        })
+        // The card click pushed this entry; Back returns to the browse page,
+        // whose button then resumes the pending re-pick.
+        window.history.back()
+        return
+      }
+    }
+    logError('Picked movie playback failed', error)
+    showTitleSideError(context, error)
+  }
+}
+
+function browseKeyOf(browse: BrowseContext): string {
+  return `${browse.provider}:${browse.kind}:${browse.browseId}`
+}
+
 function getPopupStatus(): PopupStatus {
   if (!seriesConfirmed || activeContext === null || activeRoot === null) {
     return 'no-series'
@@ -665,6 +1088,8 @@ function handleMessage(
 
     logInfo('Popup roll accepted')
     sendResponse({ type: 'roll-accepted' })
+    clearPickIntent()
+    clearPendingRepick()
     activeProvider?.resetPendingOperations()
     void runPlayback(context, root, controller)
     return false
@@ -718,8 +1143,10 @@ export function stop(): void {
   window.removeEventListener('pagehide', stop)
   unregisterMessageListener()
   clearPendingRestart()
+  resetPickState()
   restartController?.abort()
   restartController = null
+  invalidateBrowse()
   invalidateActiveContext()
   startedProvider?.stop()
   startedProvider = null

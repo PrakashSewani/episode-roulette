@@ -1,9 +1,7 @@
-import type { Episode } from '../types'
-
-export function pickRandom(episodes: Episode[]): Episode {
-  if (episodes.length === 0) {
+export function pickRandom<T>(items: T[]): T {
+  if (items.length === 0) {
     throw new Error('Cannot pick random episode from empty array')
   }
 
-  return episodes[Math.floor(Math.random() * episodes.length)]!
+  return items[Math.floor(Math.random() * items.length)]!
 }

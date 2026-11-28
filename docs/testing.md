@@ -86,6 +86,60 @@ npm test
 
 Tests use fake timers for polling, debouncing, five-second waits, and toast dismissal. Every test restores timers, DOM, observers, and module state.
 
+### Browse Random Title fixtures and scenarios (Phase 14) (approved 2026-11-28)
+
+New builder module `tests/fixtures/browse-page.ts`. Every builder returns an isolated DOM and a scroll harness that stubs `document.scrollingElement` geometry (`scrollTop`, `scrollHeight`, `clientHeight`). It mounts or unmounts card windows on `scroll` events, because jsdom has no layout. Fixture markup uses the proposed selectors only after `docs/selectors-reference.md` records live evidence. Until then, fixtures are written against the proposals and are updated together with `selectors.ts`.
+
+**Required fixtures**:
+
+- My Netflix page with Continue Watching, My List, and other rows; the My List row is a wrapping carousel with a recycled slot window and a native right button
+- My List row longer than its window (requires several pages and wrap-around), a one-card row, and an empty My List row
+- Zero and two rows headed `My List`
+- A duplicate title inside one row (successor conflict)
+- A card without a parsable title ID
+- A right button that stops changing the window
+- Genre page with a billboard, a page header, a sentinel that appends rows in batches and is then removed, a Continue Watching (`progress-card`) row, and titles repeated across rows
+- A sentinel that is never removed
+- Details overlay (`jbv`) open above a browse page
+- Header anchors present and missing
+
+**Required unit scenarios**: `browse-routes` (route table, `jbv` precedence, root resolution, layout), `browse-collector` (each fixture above), `browse-opener` (re-resolve, virtualized scroll-to-card, conflicting IDs, synchronous `beforeClick` then click), `pick-intent` (arm, consume, mismatch, TTL, clear), `movie-playback` (unique Play, ambiguous Play), and `button` options (default call unchanged, browse label and attributes).
+
+**Required integration scenarios** (`tests/integration/browse-lifecycle.test.ts`):
+
+- My List route injects exactly one `Random Title` button. Opening an overlay removes it, and closing the overlay restores it ready.
+- Click → complete collection → uniform pick (stubbed `pickRandom`) → status toast → native card click → `?jbv=<id>` route → series confirmed → Random Episode button auto-runs `runPlayback` → `/watch/` → restart armed.
+- Picked movie: no episodic UI by the deadline → scoped Play clicked once → `/watch/` confirmed → restart not armed.
+- A late-rendering series within the deadline is never treated as a movie.
+- Every browse failure shows the matching toast, button state, and report `code`/`reason`/`titleId`.
+- Open-confirmation timeout clears the intent and errors the browse button.
+- Cancellation: navigation mid-collection, a different title opened before consumption, and the overlay closed before confirmation are all silent with no click.
+- `stop()` clears the intent and aborts browse work.
+- Prime provider exposes no browse capability. A Prime category route activates nothing.
+- **Regression**: the full existing title-page suite passes unchanged, and the manifest assertion is unchanged.
+
+### Prime watchlist fixtures and scenarios (Phase 15)
+
+Builders in `tests/fixtures/prime-watchlist.ts` follow `docs/module-specs/prime-video-watchlist.md`: a watchlist root with heading and filter tabs; cards with `Entitled`, `Unentitled`, and absent entitlement, for both entity types; a lazily appended second page; a position gap; and an unparsable card. Unit tests cover routes, collection, and opening. Integration tests in `tests/integration/prime-watchlist-lifecycle.test.ts` drive `content.ts` with the Prime provider through series auto-roll, movie Play, and the `not-playable` toast.
+
+Manual (user-confirmed only): open a watchlist with more items than fit on one screen, record its size, and confirm complete collection, filter scoping (Movies / TV shows), an Unentitled title never being picked, series auto-roll across seasons, and movie playback.
+
+
+### Manual smoke evidence — Phases 14 and 15 (2026-11-28)
+
+Source: the user ran the live smoke test on the build from branch `claude/phase12-browse-random-7520b8` (commit `d889ff6`) in Chrome/Brave and reported "All passed". The result was relayed to the implementing session by the coordinating session. Covered:
+
+- Netflix My List: a series pick (auto-rolled a random episode) and a movie pick (native playback)
+- A Netflix genre page: **passed; collection timing not measured**
+- Prime Video watchlist on the All, Movies, and TV shows tabs: the Unentitled title (IF) was never picked, and an unplayable pick re-picked
+- Regression of the title-page Random Episode: a numbered-season Netflix series, JoJo (named seasons), and a Prime series
+
+Still open (not covered by this smoke test):
+
+- Genre-page collection time against the 30 s guidance (see `browse-collector.ts.md`)
+- The Prime watchlist completeness rule on a watchlist of **20+ items** (the test watchlist had 5) (see `prime-video-watchlist.md`)
+- Wait-time tuning (Netflix short rows about 4.5 s, Prime watchlist at least about 6 s)
+
 ### 3. Manual Netflix Validation
 
 **What to test**:
@@ -140,6 +194,7 @@ describe('pickRandom', () => {
 tests/
 ├── setup.ts
 ├── fixtures/
+│   ├── browse-page.ts        # Browse carousel and sentinel builders
 │   ├── prime-video.ts
 │   └── title-details.ts
 ├── unit/
@@ -301,6 +356,18 @@ describe('resilientQuery', () => {
 - [ ] Button stays loading until Netflix enters `/watch/`
 - [ ] Missing `/watch/` transition after 5 seconds becomes a retryable error
 - [ ] Works after page has been open for a while
+
+### Browse Random Title (manual, user-confirmed only)
+- [ ] My List shows one `Random Title` button at the approved anchor
+- [ ] A My List roll that picks a series opens it and auto-plays a random episode from the complete catalog
+- [ ] A My List roll that picks a movie starts native movie playback
+- [ ] A large My List (record its size) completes collection, or fails cleanly within the deadline
+- [ ] A genre page picks from its rows (Continue Watching excluded) after loading every row
+- [ ] A My List roll pages the whole My List row (record its size) and never picks from other My Netflix rows
+- [ ] Continue Watching, billboard, and promo titles are never picked
+- [ ] Navigating away mid-collection, or closing the overlay before the roll starts, cancels silently
+- [ ] Repeated rolls are independent; repeats are allowed
+- [ ] The title-page Random Episode flow regression passes on a numeric-season and a named-season series
 
 ### Edge Cases
 - [ ] Fast navigation between series

@@ -263,6 +263,26 @@ After a successful episode-row click, `content.ts` arms a durable 15-second `pen
 
 **Prime restart is a different mechanism**: after confirmation, the Prime provider assigns `video.currentTime = 0` on the playing episode `<video>` (duration > 300 s, `readyState >= 3`, not paused). This is Prime-specific and live-verified; the Netflix `M7375` restriction does not apply to Prime. Never reuse Netflix timeline selectors on Prime.
 
+## Browse Random Title Lifecycle (Phase 14)
+
+Netflix My List (`/browse/my-list`) and genre pages (`/browse/genre/<id>`) get a `Random Title` button. This is a second, mutually exclusive context type in `content.ts`, next to the title context. Specs: `docs/module-specs/browse-*.md`, `pick-intent.ts.md`, `movie-playback.ts.md`, and the browse section of `content.ts.md`.
+
+- **Route order**: `getTitleContext()` wins first, so any `jbv` overlay is a title context. Only when it returns `null` does `provider.browse?.getBrowseContext()` run. Starting either context type invalidates the other, and both share the one `generation` counter.
+- **What Netflix actually renders** (live 2026-11-28): no grids. `/browse/my-list` is a "My Netflix" page of carousel rows, and My List is the one row headed `My List`. Genre pages are personalized carousel stacks that lazy-load more rows through `browse-page+sentinel`, which is removed at the end.
+- **Carousels wrap and recycle**: each row shows a window of about 14 `[data-virtual-slot]` slots whose numbers are window positions, not indices. The right button advances the window, and the row wraps back to its first title. `browse-collector.ts` proves completeness by recording each title's successor and stopping when the circular chain closes. Rows that never move (short rows) complete after three unchanged clicks, about 4.5 s. Genre rows are paged concurrently.
+- **Pick to playback**: `runBrowsePick` collects, picks uniformly with `pickRandom`, and clicks the card natively (an SPA link to `?jbv=<id>`). It arms the in-memory pick intent synchronously just before the click. The resulting route starts a title context, which consumes the intent into `OperationContext.autoAction`. A series then runs the unchanged `runPlayback` as soon as its button is ready. A non-series at the detection deadline is treated as a movie, and `playPickedMovie` clicks its Play control, with no restart armed.
+- **Cancellation**: closing the overlay, opening another title, `/watch/`, and `stop()` all drop the intent and the `autoAction` silently. If the browse context is still current 5 s after the card click, the overlay never opened (`TitleOpenError('open-timeout')`).
+- **No browse cache**: every click collects afresh. Nothing about picks is retained.
+- **Bounded re-pick (both providers)**: if the opened title has no native play control (Netflix: no episode list and no Play; Prime: rent-only or "currently unavailable"), `runPickedMovie` catches `TitleOpenError('not-playable')`. `planRepick` drops the ID for that page's `browseKey` and stores a pending re-pick with this roll's remaining candidates, then `history.back()` returns to the browse page. That page's button resumes the re-pick without re-collecting. The cap is 3 re-picks, and exhaustion shows the `not-playable` toast. Dropped IDs live in `pick-intent.ts` memory until `stop()`, and later rolls on the same page skip them.
+
+## Prime Watchlist Random Title (Phase 15)
+
+The Prime provider implements the same optional `browse` capability for `/mystuff/watchlist` (and its `all`, `movie`, and `tv` filter routes). Everything above, including routing precedence, the pick intent, `autoAction`, error dispatch, and the button, runs unchanged. What differs:
+
+- The watchlist is a **real grid** of `article[data-testid="card"]`. Completeness comes from absolute `data-card-position` values, which must be contiguous from 0, accumulated while scrolling the last card into view until three consecutive checks add nothing. Every watchlist roll therefore takes at least about 6 s, even for a short list.
+- Eligibility: `data-card-entitlement="Unentitled"` is excluded. A missing attribute is provisional, and the opened page must offer native play, or the roll fails with `TitleOpenError('not-playable')`. The active `offer-filter-*-active` tab scopes the pick.
+- Card clicks are SPA navigation to `/detail/<id>`. A series card opens one season's page, and existing Prime discovery traverses every season from there. A movie at the detection deadline gets `dp-atf-play-button` (after `closeOpenPlayer`), then the existing Prime player-ready confirmation.
+
 ## State Ownership
 
 ### `content.ts`

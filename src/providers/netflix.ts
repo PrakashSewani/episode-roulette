@@ -14,6 +14,23 @@ import {
 } from '../netflix/observer'
 import { waitForElement } from '../netflix/dom-utils'
 import {
+  getBrowseContext as getNetflixBrowseContext,
+  resolveBrowseRoot as resolveNetflixBrowseRoot,
+  type NetflixBrowseContext,
+} from '../netflix/browse-routes'
+import {
+  collectBrowseTitles,
+  getRowHeading,
+  getRows,
+  MY_LIST_HEADING,
+  sleep,
+} from '../netflix/browse-collector'
+import { openBrowseTitle } from '../netflix/browse-opener'
+import { playPickedMovie } from '../netflix/movie-playback'
+import {
+  BROWSE_ROW_HEADING,
+  GENRE_PAGE_HEADER,
+  GENRE_PAGE_TITLE,
   PLAY_BUTTON,
   TITLE_DETAILS_METADATA,
   TITLE_DETAILS_ROOT,
@@ -21,6 +38,8 @@ import {
 import {
   PlaybackResolutionError,
   PlaybackTimeoutError,
+  type BrowseCapability,
+  type BrowseContext,
   type ButtonPlacement,
   type DetectionResult,
   type Episode,
@@ -109,7 +128,109 @@ function clearPlaybackWaiter(error?: Error): void {
   else waiter.reject(error)
 }
 
+const PLACEMENT_TIMEOUT_MS = 5_000
+const PLACEMENT_POLL_MS = 100
+
+function toNetflixBrowseContext(context: BrowseContext): NetflixBrowseContext {
+  return { kind: context.kind, browseId: context.browseId, url: context.url }
+}
+
+function findMyListHeading(root: HTMLElement): HTMLElement | null {
+  const rows = getRows(root).filter((row) => getRowHeading(row) === MY_LIST_HEADING)
+  if (rows.length !== 1) return null
+  for (const selector of BROWSE_ROW_HEADING.selectors) {
+    const heading = rows[0]!.querySelector<HTMLElement>(selector)
+    if (heading !== null) return heading
+  }
+  return null
+}
+
+async function waitForMyListHeading(
+  root: HTMLElement,
+  signal: AbortSignal,
+): Promise<HTMLElement | null> {
+  const until = performance.now() + PLACEMENT_TIMEOUT_MS
+  for (;;) {
+    const heading = findMyListHeading(root)
+    if (heading !== null) return heading
+    if (performance.now() >= until) return null
+    await sleep(PLACEMENT_POLL_MS, signal)
+  }
+}
+
+const browseCapability: BrowseCapability = {
+  getBrowseContext(url) {
+    const context = getNetflixBrowseContext(url)
+    return context === null ? null : { ...context, provider: 'netflix' }
+  },
+
+  resolveBrowseRoot(context) {
+    return resolveNetflixBrowseRoot(toNetflixBrowseContext(context))
+  },
+
+  async waitForBrowsePlacement(context, root, signal): Promise<ButtonPlacement | null> {
+    if (context.kind === 'my-list') {
+      const heading = await waitForMyListHeading(root, signal)
+      if (heading === null || heading.parentElement === null) return null
+      return {
+        spawnRoot: heading.parentElement,
+        place(button) {
+          if (!heading.isConnected || heading.parentElement === null) {
+            throw new PlaybackResolutionError('My List heading is no longer available')
+          }
+          button.dataset.provider = 'netflix'
+          heading.parentElement.insertBefore(button, heading.nextSibling)
+        },
+      }
+    }
+
+    const header = await waitForElement<HTMLElement>(
+      GENRE_PAGE_HEADER.selectors,
+      PLACEMENT_TIMEOUT_MS,
+      root,
+      signal,
+    )
+    if (header === null) return null
+    const title = await waitForElement<HTMLElement>(
+      GENRE_PAGE_TITLE.selectors,
+      PLACEMENT_TIMEOUT_MS,
+      header,
+      signal,
+    )
+    if (title === null || title.parentElement === null) return null
+    return {
+      spawnRoot: title.parentElement,
+      place(button) {
+        if (!title.isConnected || title.parentElement === null) {
+          throw new PlaybackResolutionError('Genre page title is no longer available')
+        }
+        button.dataset.provider = 'netflix'
+        title.parentElement.insertBefore(button, title.nextSibling)
+      },
+    }
+  },
+
+  collectBrowseTitles(context, root, signal) {
+    return collectBrowseTitles(toNetflixBrowseContext(context), root, signal)
+  },
+
+  openBrowseTitle(title, context, root, signal, assertCurrent, beforeClick) {
+    return openBrowseTitle(
+      title,
+      toNetflixBrowseContext(context),
+      root,
+      signal,
+      assertCurrent,
+      beforeClick,
+    )
+  },
+
+  playPickedMovie,
+}
+
 const netflixRuntime: ProviderRuntime = {
+  browse: browseCapability,
+
   id: 'netflix',
 
   matches(url) {
