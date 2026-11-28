@@ -217,6 +217,7 @@ function reportAction(context: OperationContext, error: unknown): ToastAction {
 async function discoverAndCache(
   context: OperationContext,
   root: HTMLElement,
+  controller?: ButtonController,
 ): Promise<SeriesInfo> {
   const provider = activeProvider
   if (provider === null) {
@@ -231,6 +232,16 @@ async function discoverAndCache(
     context.title,
     root,
     context.controller.signal,
+    (progress) => {
+      if (
+        controller !== undefined
+        && isCurrent(context)
+        && activeRoot === root
+        && buttonController === controller
+      ) {
+        controller.setProgress(`Season ${progress.current} of ${progress.total}`)
+      }
+    },
   )
   assertCurrent(context, root)
   catalogCache.set(getCatalogKey(context.title.provider, context.title.titleId), catalog)
@@ -310,7 +321,7 @@ async function runPlayback(
         episodeCount: catalog.episodes.length,
       })
     } else {
-      catalog = await discoverAndCache(context, root)
+      catalog = await discoverAndCache(context, root, controller)
     }
     try {
       await selectAndPlay(context, root, catalog)
@@ -319,7 +330,7 @@ async function runPlayback(
       logWarning('Cache validation mismatch; rediscovering once', error)
       assertCurrent(context, root)
       catalogCache.delete(cacheKey)
-      catalog = await discoverAndCache(context, root)
+      catalog = await discoverAndCache(context, root, controller)
       await selectAndPlay(context, root, catalog)
     }
     logInfo('Provider playback confirmed')
@@ -1095,7 +1106,45 @@ function handleMessage(
     return false
   }
 
+  if (message.type === 'shortcut') {
+    sendResponse(runShortcut())
+    return false
+  }
+
   return false
+}
+
+/** Keyboard shortcut (Phase 16): run exactly what the visible button would run. */
+function runShortcut(): PopupMessageResponse {
+  const context = activeContext
+  const root = activeRoot
+  const controller = buttonController
+  if (seriesConfirmed && context !== null && root !== null && controller !== null) {
+    if (controller.getState() === 'loading') {
+      return { type: 'roll-rejected', reason: 'loading' }
+    }
+    logInfo('Shortcut roll accepted (series)')
+    clearPickIntent()
+    clearPendingRepick()
+    activeProvider?.resetPendingOperations()
+    void runPlayback(context, root, controller)
+    return { type: 'roll-accepted' }
+  }
+
+  const browse = activeBrowse
+  const bRoot = browseRoot
+  const bController = browseButton
+  if (browse !== null && bRoot !== null && bController !== null) {
+    if (bController.getState() === 'loading') {
+      return { type: 'roll-rejected', reason: 'loading' }
+    }
+    logInfo('Shortcut pick accepted (browse)')
+    clearPendingRepick()
+    void runBrowsePick(browse, bRoot, bController)
+    return { type: 'roll-accepted' }
+  }
+
+  return { type: 'roll-rejected', reason: 'no-button' }
 }
 
 let messageListenerRegistered = false

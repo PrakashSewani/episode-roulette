@@ -12,6 +12,12 @@ export default defineManifest({
     service_worker: 'src/background.ts',
     type: 'module',
   },
+  commands: {
+    'random-roll': {
+      suggested_key: { default: 'Alt+Shift+R' },
+      description: 'Roll a random episode or title',
+    },
+  },
   content_scripts: [
     {
       matches: ['*://*.netflix.com/*', '*://www.primevideo.com/*'],

@@ -236,4 +236,30 @@ describe('button browse options', () => {
     expect(button.querySelector('.ep-roulette-text')?.textContent).toBe('Random Title')
     controller?.remove()
   })
+
+  it('shows progress text only while loading and clears it on the next state', async () => {
+    const root = createTitleDetails()
+    document.body.append(root)
+    const controller = (await injectButton(root, Promise.resolve(placementFor(root)), new AbortController().signal))!
+    const button = getButton(root)
+    const text = (): string | null | undefined => button.querySelector('.ep-roulette-text')?.textContent
+
+    controller.setProgress('Season 3 of 7')
+    expect(text()).toBe('Random Episode')
+
+    controller.setState('loading')
+    controller.setProgress('Season 3 of 7')
+    expect(text()).toBe('Season 3 of 7')
+    expect(button.getAttribute('aria-label')).toBe('Season 3 of 7')
+    expect(button.disabled).toBe(true)
+
+    controller.setProgress(null)
+    expect(text()).toBe('Loading Episode Roulette')
+
+    controller.setProgress('Season 4 of 7')
+    controller.setState('ready')
+    expect(text()).toBe('Random Episode')
+    controller.remove()
+    root.remove()
+  })
 })

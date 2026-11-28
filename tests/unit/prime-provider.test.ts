@@ -191,3 +191,64 @@ describe('Prime provider', () => {
     expect(video.currentTime).toBe(2)
   })
 })
+
+describe('Prime discovery progress (Phase 16)', () => {
+  const blockNavigation = (event: Event): void => event.preventDefault()
+
+  afterEach(() => {
+    document.removeEventListener('click', blockNavigation, true)
+    window.sessionStorage.clear()
+    document.body.innerHTML = ''
+  })
+
+  function seasonRoot(seasonNumber: number): HTMLElement {
+    document.addEventListener('click', blockNavigation, true)
+    const root = createPrimeDetail({ seasonNumber, playableCount: 2 })
+    document.body.append(root)
+    return root
+  }
+
+  it('reports the first season of the enumerated season links', async () => {
+    const root = seasonRoot(1)
+    const context = getPrimeTitleContext('https://www.primevideo.com/detail/season-1')!
+    const onProgress = vi.fn()
+    await expect(primeRuntime.discoverEpisodes(context, root, new AbortController().signal, onProgress))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(onProgress).toHaveBeenCalledExactlyOnceWith({ current: 1, total: 4 })
+  })
+
+  it('reports the persisted season index on a later season page', async () => {
+    const root = seasonRoot(3)
+    const context = getPrimeTitleContext('https://www.primevideo.com/detail/season-3')!
+    window.sessionStorage.setItem('episode-roulette:prime-pending-discovery', JSON.stringify({
+      seriesId: context.titleId,
+      seasons: [1, 2, 3, 4].map((n) => ({ id: `season-${n}`, label: `Season ${n}` })),
+      index: 2,
+      episodes: [],
+      expiresAt: Date.now() + 60_000,
+    }))
+    const onProgress = vi.fn()
+    await expect(primeRuntime.discoverEpisodes(context, root, new AbortController().signal, onProgress))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(onProgress).toHaveBeenCalledExactlyOnceWith({ current: 3, total: 4 })
+  })
+
+  it('reports nothing for a title without season links', async () => {
+    const root = createPrimeDetail({ playableCount: 3, includeSeasonLinks: false })
+    document.body.append(root)
+    const context = getPrimeTitleContext('https://www.primevideo.com/detail/season-4')!
+    const onProgress = vi.fn()
+    const catalog = await primeRuntime.discoverEpisodes(context, root, new AbortController().signal, onProgress)
+    expect(catalog.episodes).toHaveLength(3)
+    expect(onProgress).not.toHaveBeenCalled()
+  })
+
+  it('ignores a throwing progress callback', async () => {
+    const root = seasonRoot(1)
+    const context = getPrimeTitleContext('https://www.primevideo.com/detail/season-1')!
+    const onProgress = vi.fn(() => { throw new Error('boom') })
+    await expect(primeRuntime.discoverEpisodes(context, root, new AbortController().signal, onProgress))
+      .rejects.toMatchObject({ name: 'AbortError' })
+    expect(window.sessionStorage.getItem('episode-roulette:prime-pending-discovery')).toContain('"index":1')
+  })
+})

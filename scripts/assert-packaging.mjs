@@ -116,12 +116,28 @@ async function assertBackground(root, manifest) {
   }
 }
 
+const approvedCommand = 'random-roll'
+
+function assertCommands(manifest) {
+  if (manifest.commands === undefined) return
+  const commands = manifest.commands
+  if (commands === null || typeof commands !== 'object' || Array.isArray(commands)) {
+    fail('Manifest commands must be an object.')
+  }
+  const names = Object.keys(commands)
+  if (names.length !== 1 || names[0] !== approvedCommand) {
+    fail(`Manifest must declare only the approved ${approvedCommand} command.`)
+  }
+  if (containsKey(commands, 'global')) fail('Global keyboard shortcuts are not allowed.')
+}
+
 async function assertManifest(root) {
   const manifestPath = path.join(root, 'manifest.json')
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
   if (manifest.manifest_version !== 3) fail('Manifest must use version 3.')
   if (manifest.version !== packageJson.version) fail('Manifest version must match package.json.')
   await assertBackground(root, manifest)
+  assertCommands(manifest)
   if (JSON.stringify(manifest.host_permissions) !== JSON.stringify(approvedHostPatterns)) {
     fail('Host permissions must contain exactly the approved provider hosts.')
   }

@@ -286,14 +286,14 @@ const primeRuntime: ProviderRuntime = {
     }
   },
 
-  async discoverEpisodes(context, root, signal): Promise<SeriesInfo> {
+  async discoverEpisodes(context, root, signal, onProgress): Promise<SeriesInfo> {
     for (const link of root.querySelectorAll<HTMLAnchorElement>(
       '[data-testid="dp-season-selector"] a[href*="/detail/"]',
     )) {
       const detailId = getPrimeDetailId(new URL(link.href, window.location.href).href)
       if (detailId !== null) knownDetailIds.add(detailId)
     }
-    const catalog = await discoverPrimeEpisodes(context, root, signal)
+    const catalog = await discoverPrimeEpisodes(context, root, signal, onProgress)
     return catalog
   },
 

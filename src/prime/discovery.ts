@@ -2,6 +2,7 @@ import { PENDING_DISCOVERY_KEY, type PendingDiscovery } from './pending'
 import {
   DiscoveryIncompleteError,
   NoEpisodesError,
+  type DiscoveryProgress,
   type Episode,
   type SeriesInfo,
   type TitleContext,
@@ -118,6 +119,7 @@ export async function discoverPrimeEpisodes(
   context: TitleContext,
   root: HTMLElement,
   signal: AbortSignal,
+  onProgress?: (progress: DiscoveryProgress) => void,
 ): Promise<SeriesInfo> {
   assertNotAborted(signal)
   const currentId = getPrimeDetailId(context.url)
@@ -163,6 +165,9 @@ export async function discoverPrimeEpisodes(
     throw new DOMException('The operation was aborted.', 'AbortError')
   }
 
+  if (seasonLinks.length > 0 || pending?.seriesId === context.titleId) {
+    reportProgress(onProgress, { current: startIndex + 1, total: seasons.length })
+  }
   const collected = await collectSeason(context.titleId, season.id, season.label, root, signal)
   const nextEpisodes = [...episodes, ...collected]
   if (startIndex + 1 < seasons.length) {
@@ -183,6 +188,17 @@ export async function discoverPrimeEpisodes(
   return {
     provider: 'prime-video', id: context.titleId, totalSeasons: seasons.length,
     episodes: nextEpisodes, discoveredAt: Date.now(),
+  }
+}
+
+function reportProgress(
+  onProgress: ((progress: DiscoveryProgress) => void) | undefined,
+  progress: DiscoveryProgress,
+): void {
+  try {
+    onProgress?.(progress)
+  } catch {
+    // Progress is informational only.
   }
 }
 

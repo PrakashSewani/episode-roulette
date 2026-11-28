@@ -768,4 +768,41 @@ describe('Phase 2 content lifecycle', () => {
 
     content.stop()
   })
+
+  it('runs the series roll from the keyboard shortcut and ignores it while loading', async () => {
+    window.history.replaceState({}, '', '/browse?jbv=22')
+    const root = createTitleDetails({ episodic: true })
+    document.body.append(root)
+    playbackHarness.discoverEpisodes.mockReturnValue(new Promise(() => undefined))
+    const content = await import('../../src/content')
+    await flushPromises()
+
+    const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0]?.[0]
+    const first = vi.fn()
+    listener!({ type: 'shortcut' }, {}, first)
+    expect(first).toHaveBeenCalledWith({ type: 'roll-accepted' })
+    await vi.waitFor(() => expect(playbackHarness.discoverEpisodes).toHaveBeenCalledOnce())
+
+    const second = vi.fn()
+    listener!({ type: 'shortcut' }, {}, second)
+    expect(second).toHaveBeenCalledWith({ type: 'roll-rejected', reason: 'loading' })
+    await flushPromises()
+    expect(playbackHarness.discoverEpisodes).toHaveBeenCalledOnce()
+
+    content.stop()
+  })
+
+  it('ignores the keyboard shortcut when no button is on the page', async () => {
+    window.history.replaceState({}, '', '/browse')
+    const content = await import('../../src/content')
+    await flushPromises()
+
+    const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0]?.[0]
+    const sendResponse = vi.fn()
+    listener!({ type: 'shortcut' }, {}, sendResponse)
+    expect(sendResponse).toHaveBeenCalledWith({ type: 'roll-rejected', reason: 'no-button' })
+    expect(playbackHarness.discoverEpisodes).not.toHaveBeenCalled()
+
+    content.stop()
+  })
 })

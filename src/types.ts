@@ -269,6 +269,8 @@ export type ButtonState = 'loading' | 'ready' | 'error'
 
 export interface ButtonController {
   setState(state: ButtonState, errorMessage?: string): void
+  /** Loading-only progress text (Phase 16); null restores the default loading text. */
+  setProgress(text: string | null): void
   getState(): ButtonState
   onClick(handler: () => void): void
   remove(): void
@@ -286,7 +288,12 @@ export interface ProviderRuntime {
   observeTitleRoot(root: HTMLElement, generation: number): void
   clearObservation(): void
   waitForButtonPlacement(root: HTMLElement, signal: AbortSignal): Promise<ButtonPlacement | null>
-  discoverEpisodes(context: TitleContext, root: HTMLElement, signal: AbortSignal): Promise<SeriesInfo>
+  discoverEpisodes(
+    context: TitleContext,
+    root: HTMLElement,
+    signal: AbortSignal,
+    onProgress?: (progress: DiscoveryProgress) => void,
+  ): Promise<SeriesInfo>
   playEpisode(episode: Episode, root: HTMLElement, signal: AbortSignal, assertCurrent: () => void): Promise<boolean>
   waitForPlaybackConfirmation(episode: Episode, signal: AbortSignal): Promise<void>
   restartPlayback(episode: Episode, signal: AbortSignal): Promise<void>
@@ -305,6 +312,13 @@ export type PopupStatus = 'no-series' | 'ready' | 'loading' | 'error'
 export type PopupMessage =
   | { type: 'getStatus' }
   | { type: 'roll' }
+  | { type: 'shortcut' }
+
+/** Prime discovery progress (Phase 16). */
+export interface DiscoveryProgress {
+  current: number
+  total: number
+}
 
 export type PopupMessageResponse =
   | { type: 'status'; status: PopupStatus }

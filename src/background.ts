@@ -36,3 +36,34 @@ chrome.runtime.onInstalled.addListener((details) => {
 })
 
 registerUninstallUrl()
+
+const SHORTCUT_COMMAND = 'random-roll'
+
+function sendShortcut(tabId: number | undefined): void {
+  if (tabId === undefined) return
+  try {
+    // Tabs without the content script reject with "Receiving end does not exist".
+    void chrome.tabs.sendMessage(tabId, { type: 'shortcut' }).catch(() => undefined)
+  } catch (error) {
+    logWarning('Could not relay the keyboard shortcut', error)
+  }
+}
+
+function relayShortcut(command: string, tab?: chrome.tabs.Tab): void {
+  if (command !== SHORTCUT_COMMAND) return
+  if (tab?.id !== undefined) {
+    sendShortcut(tab.id)
+    return
+  }
+  try {
+    void chrome.tabs.query({ active: true, currentWindow: true })
+      .then((tabs) => sendShortcut(tabs[0]?.id))
+      .catch((error: unknown) => logWarning('Could not find the active tab for the shortcut', error))
+  } catch (error) {
+    logWarning('Could not find the active tab for the shortcut', error)
+  }
+}
+
+if (typeof chrome.commands?.onCommand?.addListener === 'function') {
+  chrome.commands.onCommand.addListener(relayShortcut)
+}

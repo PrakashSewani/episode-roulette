@@ -139,6 +139,24 @@ describe('Browse Random Title lifecycle', () => {
     expect(button?.textContent).toContain('Random Title')
   })
 
+  it('runs the browse pick from the keyboard shortcut', async () => {
+    const titles = defaultTitles('k', 20)
+    playbackHarness.pickIndex = 3
+    const { page } = createMyNetflixPage({ myList: titles })
+    await load('/browse/my-list', page)
+    const opened = simulateNetflixCardClicks(page, '/browse/my-list',
+      () => createTitleDetails({ episodic: true }))
+
+    const listener = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls[0]?.[0]
+    const sendResponse = vi.fn()
+    listener!({ type: 'shortcut' }, {}, sendResponse)
+    expect(sendResponse).toHaveBeenCalledWith({ type: 'roll-accepted' })
+    await advance(100)
+
+    expect(opened).toEqual([titles[3]!.id])
+    expect(playbackHarness.discoverEpisodes).toHaveBeenCalledOnce()
+  })
+
   it('places the button in the genre page header', async () => {
     const { page } = createGenrePage({ initialRows: [{ heading: 'Anime', titles: defaultTitles('an', 5) }] })
     await load('/browse/genre/83', page)

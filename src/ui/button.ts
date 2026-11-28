@@ -22,6 +22,7 @@ export interface ButtonOptions {
 }
 
 const DEFAULT_LABEL = 'Random Episode'
+const LOADING_TEXT = 'Loading Episode Roulette'
 const buttonLabels = new WeakMap<HTMLButtonElement, string>()
 
 let ownedButton: OwnedButton | null = null
@@ -155,6 +156,13 @@ function createController(
       })
       state = nextState
       applyState(button, nextState, errorMessage)
+    },
+    setProgress(text) {
+      if (state !== 'loading') return
+      const label = text ?? LOADING_TEXT
+      const textElement = button.querySelector<HTMLElement>('.ep-roulette-text')
+      if (textElement !== null) textElement.textContent = label
+      button.setAttribute('aria-label', label)
     },
     getState() {
       return state
