@@ -131,6 +131,68 @@ Live Safari inspection of Netflix title `80179831` (JoJo's Bizarre Adventure) co
 
 ---
 
+## Netflix Browse Observation — India / built-in Chromium pane / English — 2026-11-28
+
+Source: live DOM inspection of an authenticated adult profile in the Claude desktop browser pane. The pane was **hidden** during inspection (`innerWidth`/`innerHeight` reported 0), so horizontal carousel paging, virtualization, and lazy row loading were **not** exercised and remain unobserved. Account and profile identifiers are deliberately not recorded.
+
+The earlier proposed selectors (`.gallery`, `.title-card`, `.aro-grid-toggle`, `.lolomo`, and so on) **do not exist** in the current UI and are withdrawn.
+
+### `/browse/my-list` is a "My Netflix" page, not a grid
+
+- Page marker: `[data-uia="my-netflix"]`, sections inside `[data-uia="browse-page-sections"]`.
+- Rows are `section.carousel-row[data-uia="carousel-row-section-<n>"]` with `aria-labelledby` pointing at an `h2` heading. Observed rows, in order: "Continue Watching" (`progress-card`), **"My List"** (`standard-card`), "Trailers You Have Watched", "Watch It Again", "Shows & Movies You have Liked".
+- My List is **one horizontal carousel row** identified only by its English heading text "My List". No "see all" link or grid route was found in the heading.
+- Each row has `[data-uia="carousel-scroller"]` with `button[data-uia="carousel-hawkins-left-button"][aria-label="See previous titles"]` and `[data-uia="carousel-hawkins-right-button"]` paging controls.
+- Five cards were rendered in the My List row with a zero-width viewport. Whether that is the full list or one page was not determined.
+
+### Genre pages are personalized carousel stacks, not grids
+
+- Page marker: `[data-uia="genre-page"]`. Header: `[data-uia="page-header"]` containing `h1[data-uia="page-header+title"]` (for example "TV Shows") and a sub-genre menu `button[data-uia="genre-menu-button+trigger"]` whose items `[data-uia="genre-menu-button+item"]` link to `/browse/genre/<id>?bc=<parent>`.
+- Top-level genres (`/browse/genre/83`) start with `[data-uia="billboard"]`. Sub-genres (`/browse/genre/10673?bc=83`) observed no billboard.
+- Rows mix genre rows ("US TV Shows", "Anime") with **personalized rows**: "Continue Watching for <profile>" (`progress-card`), "Because you watched <title>", "Gems for You", "We Think You'll Love These", and "Top 10 Shows in India Today" (`ranked-card`).
+- `[data-uia="browse-page+sentinel"]` follows the rows and is presumably the vertical lazy-load trigger (unobserved).
+- **No grid layout or grid/rows toggle exists** on either top-level or sub-genre pages.
+
+### Cards (both surfaces)
+
+| Name | Observed selector | Notes |
+|---|---|---|
+| Standard card | `a[data-uia="standard-card"]` | `aria-label` is the title name (for example "Fight Club"); `href="/browse?jbv=<numeric id>"` |
+| Progress card | `[data-uia="progress-card"]` | Continue Watching rows; `href="/browse?jbv=<id>"` |
+| Ranked card | `[data-uia="ranked-card"]` | Top 10 rows |
+| Card image host | `[data-uia="card-image-focus-host"]` | Inside each card |
+
+- The card `href` targets `/browse?jbv=<id>`, i.e. the **title-details overlay**, not `/watch/`. A native card click should therefore open details, which satisfies the browse-opener gate (still to be confirmed by a real click with the pane visible).
+- Older `/title/<id>?trkid=` anchors also appear elsewhere on the My Netflix page.
+- Title IDs repeat across rows (the same ID appeared in Continue Watching, Trailers, and Watch It Again), so de-duplication by ID is required.
+
+### Corroborating observation by the coordinating session (same day, same pane, also hidden)
+
+- The My List row's `h2` has an opaque base64 `id` ending in `-heading` and no `data-uia`, so heading text is the only stable identifier (English UI).
+- Card internals: `[data-uia="card-image-focus-host"]` holds an `img alt=""`. Movie and series cards are indistinguishable (Fight Club, a movie, and Demon Slayer, a series, have identical markup). JoJo `80179831` appears as `jbv=80179831`, which confirms that the card ID is the title ID the details overlay uses.
+- Nine cards are visible at load. Each right-button click advances about 4–6 cards after roughly 1 s of animation, and some clicks add nothing new. The button never hides or disables, and the row wraps (Trigger Warning → Fight Club). There is no title count in the DOM. A full 55-title My List walk took 16 clicks and about 16 s.
+- Genre header: sub-genre pages add `[data-uia="page-header+accent"]`. Genre menu items (`genre-menu-button+item`, 23 for TV) link to `/browse/genre/<id>?bc=<parent>`. The billboard exposes `play-video-button` and `billboard-more-info`.
+- The coordinating session saw no new rows after scrolling (the pane was hidden). This session's run scrolled the sentinel into view and saw rows grow 6 → 14 → 30 → 32 on `/browse/genre/10673?bc=83`, after which the sentinel was removed. Real-viewport row counts and timing remain a live-smoke item.
+
+---
+
+## Prime Video Watchlist Observation — India / built-in Chromium pane / English — 2026-11-28
+
+Source: live DOM inspection by this session and the coordinating session on an authenticated profile. The watchlist had **5 items**, so pagination and lazy loading on large watchlists were **not observed**.
+
+- Routes: `/mystuff/watchlist` plus the filter routes `/mystuff/watchlist/all/`, `/movie/`, and `/tv/` (`?ref_=atv_mys_wl_tab`). Sort links add `?sort=` (`[data-testid="sort-by-filter"]`, options `sort-by-filter-DATE_ADDED_DESC-active`, `-TITLE_ASC`, `-TITLE_DESC`).
+- Grid: `[data-testid="DVWebNode-mystuff-wrapper"]` > `main[data-testid="my-stuff-watchlist"]` > `div[data-testid="grid-container"]` > `div[data-testid="grid-mini-details-controller"]` > `ul` > `article[data-testid="card"][role="listitem"]`. The heading is `h1[data-testid="page-title"]` ("Watchlist"). `[data-testid="page-clearance"]` follows the grid.
+- Card attributes: `data-card-title`, `data-card-entity-type` (`TV Show` or `Movie`), `data-card-entitlement` (`Entitled` or `Unentitled`; **absent** on the TV Show card), `data-card-position` (0-based, contiguous 0–4 observed), `data-card-can-hover`, and `data-card-playback-behaviour="EXPANDED"` on one entitled movie.
+- Card content: `section[data-testid="card-section"]` > `div[data-testid="packshot"]` with a hover `button[aria-label="<title>"][aria-expanded]`, an `a[href="/detail/<ID>?ref_=..."][tabindex="-1"]` titled link, an optional `[data-testid="metadata-badge"]`, and, on the Unentitled movie, `[data-testid="card-overlay"]` and `[data-testid="eoc-gradient"]`.
+- Filters: `a[data-testid="offer-filter-all-active"]` (the active tab carries an `-active` suffix), `offer-filter-movie`, `offer-filter-tv`.
+- **Navigation**: clicking a card's `/detail/` anchor navigated **within the SPA** (page state survived) to `/detail/<ID>?ref_=...`, which renders the existing `DVWebNode-detail-wrapper` / `detailpage-main` root.
+- **Entitled movie** (Tumbbad): the detail page has `a[data-testid="dp-atf-play-button"][role="button"]` ("Play/Resume"), no `episode-list-item`, no `dp-season-selector`, and tabs `btf-related-tab` and `btf-details-tab` only (no `btf-episodes-tab`).
+- **Unentitled movie** (IF): the detail page has **no** `dp-atf-play-button`. It shows rent offers (`buy-box-action-impression` "Rent UHD", `entitlement-message` "Available to rent"). This is consistent with the existing native-play-control eligibility rule.
+- **Series card without an entitlement attribute** (That '70s Show Season 1, `/detail/0FFJSWO5UKIK2H559DVQTBNL3R`): the detail page says "This video is currently unavailable" and has no episode rows, no main Play, and no season selector. Under the approved rule this pick is not playable.
+- **Needs live checking (approved rule pending evidence)**: completeness is proven by a gap-free `data-card-position` run from 0. That rule must be confirmed on a watchlist of **20+ items**, including whether Prime paginates, lazy-loads, or virtualizes the grid, and whether positions stay absolute across loads.
+
+---
+
 ## Prime Video Observation — India / Brave / English — 2026-08-12
 
 Source: sanitized user-provided captures of Prime Video's authenticated Reacher detail page and a season-selected detail page. The raw captures remain untracked and must not be committed because they contain account/profile and session telemetry.

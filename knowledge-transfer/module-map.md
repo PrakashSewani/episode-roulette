@@ -371,6 +371,38 @@ Primary tests:
 - `tests/unit/episode-collector.test.ts`
 - `tests/unit/navigator.test.ts`
 
+## Netflix Browse Modules (Phase 14)
+
+### `src/netflix/browse-routes.ts`
+
+Pure route classification (`my-list`, or `genre` plus a numeric ID; `jbv` always yields `null`) and unique page-root resolution (`[data-uia="my-netflix"]` or `[data-uia="genre-page"]`, each containing `browse-page-sections`). It has no waits or observers.
+
+### `src/netflix/browse-collector.ts`
+
+Owns carousel parsing (`readWindow`, `parseCardId`), eligible-row rules (the My List row only; genre rows minus `progress-card` rows), the successor-chain cycle check, genre sentinel loading, and vertical scroll restoration. It exports small helpers that the opener and the provider's placement code reuse. Change impact: any Netflix carousel markup change lands here and in `selectors.ts`.
+
+### `src/netflix/browse-opener.ts`
+
+Re-resolves a mounted card for the picked ID, paging the recorded row when the card was recycled out. It runs `assertCurrent`, then `beforeClick` (which arms the intent), then `card.click()`, all synchronously.
+
+### `src/netflix/movie-playback.ts`
+
+Clicks the unique visible scoped `PLAY_BUTTON` for a picked movie. `content.ts` then reuses the Netflix `/watch/` confirmation waiter with an identity-only marker `Episode`.
+
+### `src/engine/pick-intent.ts`
+
+A single in-memory `PickIntent` with a 15 s TTL. It is consumed once by `beginTitleContext` and cleared on any other navigation, user roll, or `stop()`. It also owns the bounded re-pick state: the dropped IDs per `browseKey`, and one pending re-pick (15 s TTL, `MAX_REPICKS = 3`). `resetPickState()` clears everything on `stop()`.
+
+### Provider and orchestrator wiring
+
+`ProviderRuntime.browse` is optional. Netflix supplies it in `src/providers/netflix.ts`, including placement after the My List `h2` or inside `[data-uia="page-header"]`. Prime leaves it undefined. `content.ts` holds `activeBrowse`, `browseRoot`, `browseButton`, and `browseProvider` next to the title state, and calls browse members only through `provider.browse`.
+
+## Prime Watchlist Module (Phase 15)
+
+### `src/prime/watchlist.ts`
+
+Route identity (`kind: 'watchlist'`, `browseId` = filter), unique root resolution (`main[data-testid="my-stuff-watchlist"]` plus `grid-container`), active-filter detection, complete-or-fail position-based collection, eligibility (entitlement and entity type), and card opening. `src/providers/prime-video.ts` exposes it as `primeRuntime.browse`, together with heading placement and `playPickedMovie` (which needs a native `dp-atf-play-button`, otherwise `not-playable`). It imports nothing from `src/netflix/` except the shared `waitForElement` that the Prime provider already uses.
+
 ## Prime Boundary
 
 ### `src/prime/routes.ts`

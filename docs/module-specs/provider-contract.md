@@ -51,6 +51,37 @@ interface ProviderRuntime {
 
 Names may change during implementation only if behavior and ownership remain equivalent.
 
+## Optional browse capability (Phase 14, approved 2026-11-28)
+
+A provider may expose browse-page random-title support through one optional capability. In this phase only Netflix implements it. Prime returns `undefined`, so Prime category pages stay inactive.
+
+```typescript
+interface BrowseCapability {
+  getBrowseContext(url: string): BrowseContext | null
+  resolveBrowseRoot(context: BrowseContext): HTMLElement | null
+  waitForBrowsePlacement(context: BrowseContext, root: HTMLElement, signal: AbortSignal): Promise<ButtonPlacement | null>
+  collectBrowseTitles(context: BrowseContext, root: HTMLElement, signal: AbortSignal): Promise<BrowseCatalog>
+  openBrowseTitle(
+    title: BrowseTitle,
+    context: BrowseContext,
+    root: HTMLElement,
+    signal: AbortSignal,
+    assertCurrent: () => void,
+    beforeClick: () => void,
+  ): Promise<void>
+  playPickedMovie(root: HTMLElement, signal: AbortSignal, assertCurrent: () => void): Promise<void>
+}
+
+interface ProviderRuntime {
+  // ...existing members unchanged...
+  readonly browse?: BrowseCapability
+}
+```
+
+Phase 15 (2026-11-28): Prime also implements it, for the watchlist only (`prime-video-watchlist.md`). Prime category pages still return `null` from `getBrowseContext`.
+
+The shared orchestrator calls these members only through `provider.browse`. No `provider.id === 'netflix'` conditional is added for browse behavior.
+
 ## Invariants
 
 - Unsupported hosts activate no provider.

@@ -136,6 +136,12 @@ For assistive technology, `setState('error', message)` also sets the button's `a
 
 ---
 
+## Browse Surface Options (approved 2026-11-28)
+
+`injectButton()` gains an optional fourth argument `options?: { label?: string; surface?: 'title' | 'browse' }`. Leaving it out keeps the markup and behavior above exactly as they are. The browse label, attributes, and placement are specified in `browse-button.md`.
+
+---
+
 ## Cleanup
 
 Button is removed when:

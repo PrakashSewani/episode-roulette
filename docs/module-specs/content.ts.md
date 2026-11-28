@@ -263,6 +263,72 @@ Discovery and playback receive the active context's `AbortSignal`. Their returne
 
 ---
 
+## Browse Random Title (approved 2026-11-28)
+
+Approved 2026-11-28 for Phase 14. Specs: `browse-routes.ts.md`, `browse-collector.ts.md`, `browse-opener.ts.md`, `pick-intent.ts.md`, `movie-playback.ts.md`, `browse-button.md`. Nothing in this section changes the title-page flow above.
+
+### Route dispatch
+
+`handleRouteChange(url)` keeps its current order and adds one branch at the end:
+
+1. `/watch/` handling, unchanged. A pending pick intent that has not been consumed is cleared here.
+2. Title context from `provider.getTitleContext(url)`, unchanged except for consuming the pick intent (below).
+3. **New:** when there is no title context, `provider.browse?.getBrowseContext(url)`. A browse context begins a browse operation. Anything else clears all work, as today.
+
+Title and browse contexts are mutually exclusive. Starting either one invalidates the other through the same abort-and-generation step. The shared `generation` counter covers both.
+
+### Browse operation context
+
+```typescript
+interface BrowseOperationContext {
+  browse: BrowseContext
+  generation: number
+  controller: AbortController
+  /** Absolute deadline for root resolution; 5 s, like title detection. */
+  detectionDeadline: number
+}
+```
+
+`content.ts` owns at most one `activeBrowse`. Its lifecycle mirrors the title lifecycle:
+
+1. Resolve the page root through `resolveBrowseRoot()`. While it is missing, use `observeForTitleRoot(generation)`. The observer is neutral, and its event names refer to whichever scoped root is active.
+2. Once the root resolves, call `observeTitleRoot(root, generation)` for liveness, then `injectButton(root, browse.waitForBrowsePlacement(context, root, signal), signal, { label: 'Random Title', surface: 'browse' })`. The spawn indicator for the browse surface is fixed-position, so appending it to the page root is safe.
+3. If the five-second deadline expires without a root, stop observing silently. There is no button and no error.
+4. Root removal or replacement aborts the browse context and re-resolves within the same deadline, using the title-root rules.
+5. The same browse identity is retained across query-only changes, such as a genre sort parameter.
+
+### Browse click flow
+
+1. `dismissToast()`, `clearPickIntent()`, then `setState('loading')`.
+2. `collectBrowseTitles(context, root, signal)`.
+3. Guard, then `pickRandom(catalog.titles)`. The pick is uniform over distinct titles, and no history is kept.
+4. `openBrowseTitle(title, context, root, signal, assertCurrent, () => armPickIntent({ provider, titleId, source, name }))`.
+5. The `Picked <name>` status toast (or `Picked a title` when the name is unknown) is shown by `beginTitleContext` when it consumes the intent. Showing it on the browse page would be dismissed immediately by the title context's own invalidation. A picked series then replaces it with its normal episode selection toast.
+6. Start a 5 s **open confirmation**. It resolves when a route produces a title context whose ID matches the intent. If the browse context is still current after 5 s, it rejects with `TitleOpenError('open-timeout')`, clears the intent, and puts the button in the error state.
+7. The matching route invalidates the browse context, as expected. Abort is silent, and the intent survives because it is not owned by the context.
+
+Error dispatch adds:
+
+- `BrowseCollectionIncompleteError` → "Could not load the whole list. Try again."
+- `NoTitlesError` → "No titles found"
+- `TitleOpenError` → "Could not open the picked title. Try again."
+
+Every branch attaches the report action. For browse-side failures, the report `titleId` is the browse identity: `my-list` or `genre-<id>`.
+
+### Browse pick auto-action (title side)
+
+In `beginTitleContext(title, …)`, call `consumePickIntent(title.provider, title.titleId)`. On a match, set `context.autoAction = 'browse-pick'`.
+
+- **Series**: after `injectSeriesButton` stores a ready controller, if `context.autoAction === 'browse-pick'`, immediately call `runPlayback(context, root, controller)`. This is the same call path as an in-page click: complete-catalog discovery or cache, a uniform roll, guarded playback, `/watch/` confirmation, and restart. The title-page contracts are unchanged.
+- **Movie**: in `expireDetection(context)`, if `autoAction === 'browse-pick'`, a unique root is active, and the series is not confirmed, call `playPickedMovie(root, signal, assertCurrent)`, then `waitForPlaybackConfirmation`. Do not arm restart (approved 2026-11-28).
+- **Unresolved**: if the deadline expires with `autoAction` set and no usable root, show the `TitleOpenError('root-timeout')` toast with the report action.
+
+A same-title root replacement copies `autoAction` onto the replacement context, along with `detectionDeadline`. Any other invalidation, such as closing the overlay, a different title, `/watch/`, or `stop()`, drops it silently.
+
+`stop()` additionally calls `clearPickIntent()` and aborts `activeBrowse`.
+
+---
+
 ## Popup Message Handling
 
 `content.ts` registers a `chrome.runtime.onMessage` listener in `start()` and removes it in `stop()`. The listener handles two message types from the toolbar popup (`src/popup/popup.ts`):

@@ -171,6 +171,77 @@ Episode Roulette handles errors gracefully at every stage. The extension should 
 
 ---
 
+### 12. Browse Titles Could Not Be Fully Collected (Phase 14)
+
+**Condition**: A collected carousel row did not close its cycle, or genre-page vertical loading did not finish, before the deadlines (30 s per row, 60 s absolute). Or the My List row was missing or ambiguous, a card had no parsable title ID, a row's cycle had conflicting successors, or the page root disappeared.
+
+**Handling**:
+- Do not pick or open anything, and do not cache anything
+- Restore the user's scroll position (except on abort)
+- Put the browse button in the error state and show "Could not load the whole list. Try again." with the report action (`code=browse-collection`, `reason=<BrowseCollectionFailureReason>`, `titleId=my-list|genre-<id>`)
+
+**Detection**: `BrowseCollectionIncompleteError`.
+
+---
+
+### 13. Browse Surface Is Empty
+
+**Condition**: The walk completed with zero distinct titles, as with an empty My List.
+
+**Handling**: Error state and "No titles found", with the report action (`code=no-titles`).
+
+**Detection**: `NoTitlesError`.
+
+---
+
+### 14. Picked Title Could Not Be Opened
+
+**Condition**: The picked card could not be re-resolved or had no open control. Or the native click did not produce a matching title route within 5 s. Or the opened title never produced a usable details root before its detection deadline.
+
+**Handling**:
+- Never click a card with a conflicting identity, and never fall back to URL navigation (native card click approved 2026-11-28)
+- Clear the pick intent
+- Browse-side failures put the browse button in the error state. A title-side `root-timeout` is toast-only.
+- Toast: "Could not open the picked title. Try again." with the report action (`code=title-open`, `reason=<TitleOpenFailureReason>`)
+
+**Detection**: `TitleOpenError`.
+
+---
+
+### 15. Picked Movie Did Not Start
+
+**Condition**: The movie's scoped Play control was missing or ambiguous, or `/watch/` did not follow within 5 s.
+
+**Handling**: Toast-only (the movie surface has no extension button): "Could not start playback. Try again." with the existing `playback-resolution` or `playback-timeout` codes.
+
+---
+
+### 16. Browse Pick Cancelled by Navigation
+
+**Condition**: The user navigates, opens another title, closes the overlay, or enters `/watch/` while collection, opening, or the picked title's auto-action is pending.
+
+**Handling**: Same as scenario 11: abort silently, with no toast, no error state, and no scroll restoration. The pick intent and any `autoAction` are dropped. The picked series' own Random Episode flow, once started, follows the unchanged title-page cancellation rules.
+
+---
+
+### 17. Picked Title Is Not Playable (Phases 14–15)
+
+**Condition**: A Prime watchlist pick (provisionally eligible because it had no entitlement attribute) opens a detail page that has neither an eligible episode row nor a native `dp-atf-play-button`. For example, a series marked "This video is currently unavailable", or a rent-only movie.
+
+**Handling**: Click nothing. Drop the title for this page, go back to the browse page, and re-pick uniformly from the remaining candidates, up to 3 re-picks per roll (`pick-intent.ts.md`, "Bounded Re-Pick"). When the candidates are exhausted or the cap is reached, show "This title isn't available to play right now." with the report action (`code=title-open`, `reason=not-playable`). This applies to Netflix too: no episode list and no movie Play control.
+
+**Detection**: `TitleOpenError('not-playable')` from the Prime `playPickedMovie` at the picked title's detection deadline.
+
+---
+
+### 18. Prime Watchlist Not Fully Collected (Phase 15)
+
+**Condition**: Card positions are not contiguous (`position-gap`), a card has no `/detail/` ID, the watchlist kept growing past the 60 s deadline, or the root disappeared.
+
+**Handling**: Same as scenario 12. Report `titleId` is `watchlist-<all|movie|tv>`.
+
+---
+
 ## Onboarding Hooks
 
 `background.ts` owns two best-effort hooks: opening the onboarding page once on install, and registering the uninstall survey URL.
@@ -216,6 +287,11 @@ Unhandled failures are not left to the console alone: every user-facing error al
 | Playback did not start | Error | "Could not start playback. Try again." | yes |
 | Play button not found | Not injected | (none — button doesn't appear) | no |
 | General failure | Error | "Something went wrong. Try again." | yes |
+| Browse titles incomplete | Error (browse button) | "Could not load the whole list. Try again." | yes |
+| Browse surface empty | Error (browse button) | "No titles found" | yes |
+| Picked title not opened | Error (browse button) or toast only | "Could not open the picked title. Try again." | yes |
+| Picked movie did not start | Toast only | "Could not start playback. Try again." | yes |
+| Picked Prime title not playable (Phase 15) | Toast only | "This title isn't available to play right now." | yes |
 
 Immediately after a guarded random selection, show a polite five-second status toast with the selected season, episode number or one-based position, and title when available. Any later failure replaces that status with the corresponding assertive error toast.
 
@@ -240,6 +316,9 @@ Every user-facing error offers the user a way to report it. This is the product'
 | `playback-resolution` | `PlaybackResolutionError`, `CacheValidationMismatchError` | The selected season or episode row could not be re-resolved uniquely after the one cache refresh |
 | `playback-timeout` | `PlaybackTimeoutError` | The episode row was clicked but provider playback was not confirmed in time |
 | `unknown` | anything else | Unexpected failure |
+| `browse-collection` | `BrowseCollectionIncompleteError` | My List row or genre rows not fully collected. `reason` carries the failure reason. |
+| `no-titles` | `NoTitlesError` | Empty My List row or genre page |
+| `title-open` | `TitleOpenError` | Picked card not opened, or the opened title never resolved |
 
 `playback-timeout` is a typed subclass of `PlaybackResolutionError`. Message-string matching must never be used to distinguish it.
 

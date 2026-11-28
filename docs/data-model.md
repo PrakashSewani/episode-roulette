@@ -209,6 +209,96 @@ interface ErrorClassification {
 
 ---
 
+### Browse Random Title Types (approved 2026-11-28)
+
+```typescript
+type BrowseKind = 'my-list' | 'genre' | 'watchlist'   // 'watchlist': Phase 15, Prime
+
+/** Identity of a supported provider browse surface. Never implies a title. */
+interface BrowseContext {
+  provider: ProviderId
+  kind: BrowseKind
+  /** 'my-list'; the numeric genre ID; or the Prime watchlist filter 'all' | 'movie' | 'tv'. */
+  browseId: string
+  url: string
+}
+
+/** Durable metadata for one distinct title on a browse surface. */
+interface BrowseTitle {
+  provider: ProviderId
+  /** Provider-local title ID (Netflix numeric ID). */
+  titleId: string
+  /** Display name when available; used only for the status toast. */
+  name: string | null
+  /** Heading of the first row the title was seen in; used to re-resolve it. */
+  rowLabel: string
+  /** Zero-based first-seen position across the collection; diagnostic only. */
+  position: number
+}
+
+/** A complete collection result. Never cached, never persisted. */
+interface BrowseCatalog {
+  provider: ProviderId
+  /** `${provider}:${kind}:${browseId}`; diagnostic only. */
+  browseKey: string
+  titles: BrowseTitle[]
+  collectedAt: number
+}
+
+/** In-memory pending auto-action; see pick-intent.ts.md. */
+interface PickIntent {
+  provider: ProviderId
+  titleId: string
+  source: BrowseKind
+  /** Picked title name for the status toast; null when unknown. */
+  name: string | null
+  /** Absolute performance.now() deadline (15 s TTL). */
+  expiresAt: number
+}
+
+type BrowseCollectionFailureReason =
+  | 'deadline'
+  | 'unidentifiable-card'
+  | 'root-lost'
+  | 'row-missing'
+  | 'sequence-conflict'
+  | 'position-gap'        // Phase 15: Prime watchlist positions not contiguous
+
+class BrowseCollectionIncompleteError extends Error {
+  readonly name = 'BrowseCollectionIncompleteError'
+  constructor(readonly reason: BrowseCollectionFailureReason, message: string) {
+    super(message)
+  }
+}
+
+class NoTitlesError extends Error {
+  readonly name = 'NoTitlesError'
+}
+
+type TitleOpenFailureReason =
+  | 'card-missing'
+  | 'card-ambiguous'
+  | 'open-control-missing'
+  | 'open-timeout'
+  | 'root-timeout'
+  | 'not-playable'        // Phase 15: opened Prime title has no native play
+
+class TitleOpenError extends Error {
+  readonly name = 'TitleOpenError'
+  constructor(readonly reason: TitleOpenFailureReason, message: string) {
+    super(message)
+  }
+}
+```
+
+`PickIntent` also carries `browseKey`, `candidates: BrowseTitle[]` (this roll's remaining candidates), and `repicks` (0–3) for the bounded re-pick (`pick-intent.ts.md`). A `PendingRepick` holds `{ browseKey, candidates, repicks, expiresAt }` in memory, and dropped IDs are kept per `browseKey` in memory. Nothing is persisted.
+
+`OperationContext` gains two optional fields: `autoAction?: 'browse-pick'` and `browsePick?: PickIntent`. It is set only when a pick intent is consumed, and it is copied only on same-title root replacement. `BrowseOperationContext` (in `content.ts.md`) mirrors `OperationContext`, with `browse: BrowseContext` in place of `title`.
+
+`ReportErrorCode` gains `'browse-collection' | 'no-titles' | 'title-open'`. Approved 2026-11-28. The website `/report` form must be updated to accept them as a separate task; until it does, the website shows its generic form for unknown codes. `ErrorClassification.reason` widens to include the browse and open failure reasons.
+
+Like `Episode`, `BrowseTitle` never holds DOM references, `/watch/` URLs with tracking context (`tctx`), or session identifiers.
+
 ### NavigationEvent
 
 Neutral events emitted by the SPA observer. These events never classify content.
