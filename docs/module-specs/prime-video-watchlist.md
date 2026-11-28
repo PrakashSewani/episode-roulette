@@ -4,6 +4,8 @@
 
 **Phase 15. Approved behavior from `docs/implementation-plan.md` (2026-11-28). Implementation defaults pre-approved by the coordinating session under the user's recorded delegation.** Evidence: `docs/selectors-reference.md`, "Prime Video Watchlist Observation — 2026-11-28". Pagination on large watchlists is **unobserved** and is a live-smoke gate.
 
+**Live smoke (2026-11-28, user-reported via the coordinating session):** the All, Movies, and TV shows tabs passed. The Unentitled title was never picked, and the unplayable re-pick (including the Back navigation) worked. The 20+ item completeness check is still open. See `docs/testing.md`.
+
 ## Scope
 
 - Prime Video India (`www.primevideo.com`) watchlist only: `/mystuff/watchlist` and the filter routes `/mystuff/watchlist/all/`, `/mystuff/watchlist/movie/`, and `/mystuff/watchlist/tv/` (any query string, including `?sort=`).

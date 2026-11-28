@@ -4,6 +4,8 @@
 
 **Approved 2026-11-28 (Phase 14).** Revised the same day from live DOM evidence. The user approved the revised scope: page the "My List" row, and collect all genre-page rows except Continue Watching. Horizontal paging behavior was observed with the browser pane hidden (zero-size viewport). A visible-viewport live smoke is still required.
 
+**Live smoke (2026-11-28, user-reported via the coordinating session):** My List and a genre page passed in Chrome/Brave. Genre collection timing was **not measured** and remains open. See `docs/testing.md`.
+
 ## Purpose
 
 Collect the complete set of distinct titles that a Netflix browse surface offers, so the orchestrator can pick one uniformly at random. Collection is complete-or-fail, the same atomicity rule as episode discovery. A partial set is never returned, cached, or randomized.

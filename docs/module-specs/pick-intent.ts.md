@@ -83,6 +83,8 @@ A pick can prove unplayable only after its title opens: Prime shows no native pl
 
 The final pick is uniform over the titles that are actually playable (rejection sampling). A fresh user click, a popup roll, `stop()`, or TTL expiry clears any pending re-pick. A pending re-pick whose browse page never returns expires silently.
 
+**Live smoke (2026-11-28, user-reported via the coordinating session):** the re-pick after an unplayable Prime pick passed, so `history.back()` returning to the watchlist works live. A Netflix re-pick was not specifically reported.
+
 ## Testing
 
 - Unit test: arm, then consume with a matching ID, returns the intent once

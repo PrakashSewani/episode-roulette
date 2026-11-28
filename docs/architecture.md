@@ -380,6 +380,8 @@ Specs: `module-specs/browse-routes.ts.md`, `browse-collector.ts.md`, `browse-ope
 
 
 
+## Multi-Provider Contract — Approved Prime Scope
+
 ### Provider selection
 
 `content.ts` remains the sole lifecycle orchestrator and selects one provider runtime from the exact current host and route. Unsupported hosts activate nothing. The first implementation may use one shared content-script entry with host dispatch; it must not create a second orchestrator.

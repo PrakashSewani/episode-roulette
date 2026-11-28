@@ -125,6 +125,22 @@ Builders in `tests/fixtures/prime-watchlist.ts` follow `docs/module-specs/prime-
 Manual (user-confirmed only): open a watchlist with more items than fit on one screen, record its size, and confirm complete collection, filter scoping (Movies / TV shows), an Unentitled title never being picked, series auto-roll across seasons, and movie playback.
 
 
+### Manual smoke evidence — Phases 14 and 15 (2026-11-28)
+
+Source: the user ran the live smoke test on the build from branch `claude/phase12-browse-random-7520b8` (commit `d889ff6`) in Chrome/Brave and reported "All passed". The result was relayed to the implementing session by the coordinating session. Covered:
+
+- Netflix My List: a series pick (auto-rolled a random episode) and a movie pick (native playback)
+- A Netflix genre page: **passed; collection timing not measured**
+- Prime Video watchlist on the All, Movies, and TV shows tabs: the Unentitled title (IF) was never picked, and an unplayable pick re-picked
+- Regression of the title-page Random Episode: a numbered-season Netflix series, JoJo (named seasons), and a Prime series
+
+Still open (not covered by this smoke test):
+
+- Genre-page collection time against the 30 s guidance (see `browse-collector.ts.md`)
+- The Prime watchlist completeness rule on a watchlist of **20+ items** (the test watchlist had 5) (see `prime-video-watchlist.md`)
+- Wait-time tuning (Netflix short rows about 4.5 s, Prime watchlist at least about 6 s)
+
+### 3. Manual Netflix Validation
 
 **What to test**:
 - Button injection on real Netflix
