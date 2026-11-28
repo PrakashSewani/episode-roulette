@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { execSync } from 'node:child_process'
 import {
   USAGE,
+  buildCancelSubmissionRequest,
   buildFetchStatusRequest,
   buildPublishRequest,
   buildTokenRequest,
@@ -80,6 +81,10 @@ if (options.dryRun) {
   if (options.checkOnly) {
     requests.push(['Fetch status', buildFetchStatusRequest(ids)])
   } else {
+    if (options.cancelPending) {
+      requests.push(['Fetch status (to find a pending submission)', buildFetchStatusRequest(ids)])
+      requests.push(['Cancel submission (only if PENDING_REVIEW)', buildCancelSubmissionRequest(ids)])
+    }
     requests.push(['Upload', buildUploadRequest({ ...ids, zip })])
     requests.push(['Fetch status (only while upload is IN_PROGRESS)', buildFetchStatusRequest(ids)])
     requests.push(['Publish', buildPublishRequest({ ...ids, publishType: options.publishType })])
@@ -112,6 +117,7 @@ try {
     expectedVersion: packageJson.version,
     publishType: options.publishType,
     checkOnly: options.checkOnly,
+    cancelPending: options.cancelPending,
   })
   if (!options.checkOnly) console.log('Package submitted to Chrome Web Store')
 } catch (error) {

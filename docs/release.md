@@ -107,7 +107,7 @@ The `Release` workflow (`.github/workflows/release.yml`) runs on `v*` tag pushes
 3. Runs tests (`npm test`).
 4. Builds the universal WebExtension (`npm run build`).
 5. Asserts the package (`npm run assert:webextension`).
-6. Publishes to Chrome Web Store (`npm run publish:chrome`). A manual run with **check_only** ticked runs `npm run publish:chrome -- --check` instead.
+6. Publishes to Chrome Web Store (`npm run publish:chrome`). A manual run with **check_only** ticked runs `npm run publish:chrome -- --check` instead. A manual run with **cancel_pending** ticked adds `--cancel-pending`, which cancels a submission still in review before uploading. Cancelling discards that pending review; the previously published version stays live.
 
 The `publish-chrome.mjs` script (requests are built in `scripts/lib/chrome-web-store.mjs`):
 
@@ -129,6 +129,7 @@ The publish step submits the new version for store review. Watch the workflow ru
 | `npm run publish:chrome` | Zip, upload, and submit with `DEFAULT_PUBLISH` |
 | `npm run publish:chrome -- --dry-run` | Build and print every request with secrets and zip bytes redacted; sends nothing. Works without secrets by using placeholders |
 | `npm run publish:chrome -- --check` | Authenticate and print `fetchStatus` only; no upload or publish |
+| `npm run publish:chrome -- --cancel-pending` | If a submission is `PENDING_REVIEW`, cancel it with `:cancelSubmission` (POST, empty body), then upload and publish this build. The store refuses uploads while an item is in review (`FAILED_PRECONDITION` / `NOT_UPDATEABLE`), so use this to replace a pending build |
 | `npm run publish:chrome -- --staged` | Submit with `STAGED_PUBLISH`: after approval, the version waits in the dashboard to be published by hand |
 
 ### Manual Publish

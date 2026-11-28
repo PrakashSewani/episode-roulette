@@ -24,23 +24,25 @@ const FAILED_ITEM_STATES = new Set(['REJECTED', 'CANCELLED'])
 // ---------------------------------------------------------------------------
 
 export function parseArgs(argv) {
-  const options = { dryRun: false, checkOnly: false, publishType: 'DEFAULT_PUBLISH' }
+  const options = { dryRun: false, checkOnly: false, cancelPending: false, publishType: 'DEFAULT_PUBLISH' }
   for (const arg of argv) {
     if (arg === '--dry-run') options.dryRun = true
     else if (arg === '--check') options.checkOnly = true
     else if (arg === '--staged') options.publishType = 'STAGED_PUBLISH'
+    else if (arg === '--cancel-pending') options.cancelPending = true
     else if (arg === '--help' || arg === '-h') options.help = true
     else throw new Error(`Unknown argument: ${arg}`)
   }
   return options
 }
 
-export const USAGE = `Usage: node scripts/publish-chrome.mjs [--dry-run] [--check] [--staged]
+export const USAGE = `Usage: node scripts/publish-chrome.mjs [--dry-run] [--check] [--staged] [--cancel-pending]
 
   (no flags)  Zip dist/webextension, upload it, and submit it for review (DEFAULT_PUBLISH).
   --dry-run   Build and print every request without sending anything. Secrets are optional.
   --check     Authenticate and fetch the item's status only (read-only; no upload or publish).
   --staged    Submit with STAGED_PUBLISH: after approval, publish manually from the dashboard.
+  --cancel-pending  If a submission is PENDING_REVIEW, cancel it (cancelSubmission) before uploading.
 
 Environment (see docs/release.md):
   CHROME_PUBLISHER_ID         Publisher ID (Developer Dashboard > Publisher > Settings)
@@ -182,6 +184,19 @@ export function buildFetchStatusRequest({ publisherId, itemId, token }) {
   }
 }
 
+/** POST {item}:cancelSubmission with an empty body (Chrome Web Store API v2). */
+export function buildCancelSubmissionRequest({ publisherId, itemId, token }) {
+  return {
+    url: `${API_ORIGIN}/v2/${itemName(publisherId, itemId)}:cancelSubmission`,
+    init: { method: 'POST', headers: { Authorization: `Bearer ${token}` } },
+  }
+}
+
+/** True when the item has a submission waiting for review. */
+export function hasPendingSubmission(status) {
+  return status?.submittedItemRevisionStatus?.state === 'PENDING_REVIEW'
+}
+
 /** Copy of a request that is safe to print: secrets and binary bodies are replaced. */
 export function redactRequest({ url, init }) {
   const headers = { ...init.headers }
@@ -279,6 +294,7 @@ export async function runPublish({
   expectedVersion,
   publishType = 'DEFAULT_PUBLISH',
   checkOnly = false,
+  cancelPending = false,
   fetchImpl = fetch,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = () => Math.floor(Date.now() / 1000),
@@ -299,6 +315,18 @@ export async function runPublish({
     const status = await send(fetchImpl, 'Fetch status', buildFetchStatusRequest(ids))
     log('Item status:', JSON.stringify(status, null, 2))
     return { status }
+  }
+
+  if (cancelPending) {
+    const status = await send(fetchImpl, 'Fetch status', buildFetchStatusRequest(ids))
+    if (hasPendingSubmission(status)) {
+      const pendingVersion = status.submittedItemRevisionStatus?.distributionChannels?.[0]?.crxVersion
+      log(`Cancelling pending submission${pendingVersion ? ` (v${pendingVersion})` : ''}`)
+      await send(fetchImpl, 'Cancel submission', buildCancelSubmissionRequest(ids))
+      log('Pending submission cancelled')
+    } else {
+      log('No pending submission to cancel')
+    }
   }
 
   const upload = await send(fetchImpl, 'Upload', buildUploadRequest({ ...ids, zip }))

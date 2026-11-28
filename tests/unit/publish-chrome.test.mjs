@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   JWT_BEARER_GRANT,
   SCOPE,
+  buildCancelSubmissionRequest,
   buildFetchStatusRequest,
   buildPublishRequest,
   buildServiceAccountAssertion,
@@ -38,15 +39,17 @@ function decodeSegment(segment) {
 
 describe('parseArgs', () => {
   it('defaults to a full DEFAULT_PUBLISH run', () => {
-    expect(parseArgs([])).toEqual({ dryRun: false, checkOnly: false, publishType: 'DEFAULT_PUBLISH' })
+    expect(parseArgs([])).toEqual({ dryRun: false, checkOnly: false, cancelPending: false, publishType: 'DEFAULT_PUBLISH' })
   })
 
   it('accepts --dry-run, --check, and --staged', () => {
     expect(parseArgs(['--dry-run', '--check', '--staged'])).toEqual({
       dryRun: true,
       checkOnly: true,
+      cancelPending: false,
       publishType: 'STAGED_PUBLISH',
     })
+    expect(parseArgs(['--cancel-pending']).cancelPending).toBe(true)
   })
 
   it('rejects unknown flags', () => {
@@ -238,6 +241,44 @@ describe('runPublish', () => {
       expect.stringMatching(/\/v2\/.*:publish$/),
     ])
     expect(calls[1].init.headers.Authorization).toBe('Bearer at')
+  })
+
+  it('with cancelPending, cancels a PENDING_REVIEW submission before uploading', async () => {
+    const { fetchImpl, calls } = fakeFetch([
+      [200, { access_token: 'at' }],
+      [200, { submittedItemRevisionStatus: { state: 'PENDING_REVIEW', distributionChannels: [{ crxVersion: '1.6.9' }] } }],
+      [200, {}],
+      [200, { uploadState: 'SUCCEEDED', crxVersion: '1.7.0', itemId: ITEM }],
+      [200, { state: 'PENDING_REVIEW', itemId: ITEM }],
+    ])
+    await runPublish({ ...base, fetchImpl, cancelPending: true })
+    expect(calls.map((call) => call.url)).toEqual([
+      'https://oauth2.googleapis.com/token',
+      expect.stringMatching(/\/v2\/publishers\/.*:fetchStatus$/),
+      `https://chromewebstore.googleapis.com/v2/publishers/${PUBLISHER}/items/${ITEM}:cancelSubmission`,
+      expect.stringMatching(/\/upload\/v2\/.*:upload$/),
+      expect.stringMatching(/\/v2\/.*:publish$/),
+    ])
+    expect(calls[2].init.method).toBe('POST')
+    expect(calls[2].init.body).toBeUndefined()
+  })
+
+  it('with cancelPending, skips cancelling when nothing is pending', async () => {
+    const { fetchImpl, calls } = fakeFetch([
+      [200, { access_token: 'at' }],
+      [200, { publishedItemRevisionStatus: { state: 'PUBLISHED' } }],
+      [200, { uploadState: 'SUCCEEDED', crxVersion: '1.7.0', itemId: ITEM }],
+      [200, { state: 'PENDING_REVIEW', itemId: ITEM }],
+    ])
+    await runPublish({ ...base, fetchImpl, cancelPending: true })
+    expect(calls.some((call) => call.url.endsWith(':cancelSubmission'))).toBe(false)
+    expect(calls).toHaveLength(4)
+  })
+
+  it('builds the cancelSubmission request against the v2 item name', () => {
+    const request = buildCancelSubmissionRequest({ publisherId: PUBLISHER, itemId: ITEM, token: 't' })
+    expect(request.url).toBe(`https://chromewebstore.googleapis.com/v2/publishers/${PUBLISHER}/items/${ITEM}:cancelSubmission`)
+    expect(request.init).toEqual({ method: 'POST', headers: { Authorization: 'Bearer t' } })
   })
 
   it('polls fetchStatus while the upload is IN_PROGRESS', async () => {
