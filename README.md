@@ -13,6 +13,10 @@ Stop spending 10 minutes choosing what to rewatch. Click a button, get a random 
 - Discovers all available episodes across every season
 - Picks one at random with equal probability, skipping episodes it already played until the series is exhausted (on by default)
 - Starts playback exactly as if you clicked it manually
+- Adds a **Random Title** button to your Netflix **My List**, Netflix **genre pages**, and your **Prime Video watchlist**: it picks a show or movie at random, then rolls a random episode for shows or starts the movie
+- Rolls from the keyboard with **Alt+Shift+R** (change it in `chrome://extensions/shortcuts`)
+- Shows season-by-season progress (`Season 3 of 7`) while a first Prime roll discovers episodes
+- Lets you exclude seasons, see your recent rolls, roll again, and clear stored data from the toolbar popup
 - Turns any failure into a one-click **Report** link, so a broken provider layout gets found and fixed fast
 
 ## Design Principles
@@ -96,7 +100,7 @@ src/
 safari/                      # macOS Safari Xcode wrapper (publishing deferred)
 ```
 
-Chrome and Safari share the same content-script implementation. The Safari project only wraps generated WebExtension resources and does not duplicate product logic. The only background runtime is one permission-free service worker that opens the welcome page on install and registers the uninstall survey link. Safari publishing is deferred until demand justifies its cost.
+Chrome and Safari share the same content-script implementation. The Safari project only wraps generated WebExtension resources and does not duplicate product logic. The only background runtime is one service worker that opens the welcome page on install, registers the uninstall survey link, and relays the keyboard shortcut to the active tab. The extension's only permission is `storage`, used for on-device roll preferences, history, and a 24-hour catalog cache. Safari publishing is deferred until demand justifies its cost.
 
 ## Install
 
