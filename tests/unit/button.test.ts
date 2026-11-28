@@ -192,3 +192,48 @@ describe('button UI', () => {
     current?.remove()
   })
 })
+
+describe('button browse options', () => {
+  it('keeps the default markup when no options are passed', async () => {
+    const root = createTitleDetails()
+    document.body.append(root)
+    const controller = await injectButton(root, Promise.resolve(placementFor(root)), new AbortController().signal)
+    const button = getButton(root)
+
+    expect(button.className).toBe('ep-roulette-btn')
+    expect(button.dataset.surface).toBeUndefined()
+    expect(button.querySelector('.ep-roulette-text')?.textContent).toBe('Random Episode')
+    controller?.remove()
+  })
+
+  it('renders the browse label, surface marker, and labelled error state', async () => {
+    const root = document.createElement('div')
+    const heading = document.createElement('h2')
+    heading.textContent = 'My List'
+    root.append(heading)
+    document.body.append(root)
+    const placement: ButtonPlacement = {
+      spawnRoot: root,
+      place(button) { root.insertBefore(button, heading.nextSibling) },
+    }
+
+    const controller = await injectButton(
+      root,
+      Promise.resolve(placement),
+      new AbortController().signal,
+      { label: 'Random Title', surface: 'browse' },
+    )
+    const button = getButton(root)
+    expect(heading.nextElementSibling).toBe(button)
+    expect(button.classList.contains('ep-roulette-btn--browse')).toBe(true)
+    expect(button.dataset.surface).toBe('browse')
+    expect(button.getAttribute('aria-label')).toBe('Random Title')
+    expect(button.querySelector('.ep-roulette-text')?.textContent).toBe('Random Title')
+
+    controller?.setState('error', 'No titles found')
+    expect(button.getAttribute('aria-label')).toBe('Random Title. Error: No titles found')
+    controller?.setState('ready')
+    expect(button.querySelector('.ep-roulette-text')?.textContent).toBe('Random Title')
+    controller?.remove()
+  })
+})

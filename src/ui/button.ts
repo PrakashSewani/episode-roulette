@@ -14,14 +14,34 @@ interface PendingButton {
   promise: Promise<ButtonController | null>
 }
 
+export interface ButtonOptions {
+  /** Visible label and base aria-label. Default 'Random Episode'. */
+  label?: string
+  /** Default 'title'. */
+  surface?: 'title' | 'browse'
+}
+
+const DEFAULT_LABEL = 'Random Episode'
+const buttonLabels = new WeakMap<HTMLButtonElement, string>()
+
 let ownedButton: OwnedButton | null = null
 let pendingButton: PendingButton | null = null
 
-function createButton(): HTMLButtonElement {
+function labelOf(button: HTMLButtonElement): string {
+  return buttonLabels.get(button) ?? DEFAULT_LABEL
+}
+
+function createButton(options: ButtonOptions = {}): HTMLButtonElement {
+  const label = options.label ?? DEFAULT_LABEL
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'ep-roulette-btn'
   button.dataset.uia = 'random-episode-btn'
+  if (options.surface === 'browse') {
+    button.classList.add('ep-roulette-btn--browse')
+    button.dataset.surface = 'browse'
+  }
+  buttonLabels.set(button, label)
 
   const icon = document.createElement('span')
   icon.className = 'ep-roulette-icon'
@@ -30,14 +50,14 @@ function createButton(): HTMLButtonElement {
 
   const text = document.createElement('span')
   text.className = 'ep-roulette-text'
-  text.textContent = 'Random Episode'
+  text.textContent = label
 
   button.append(icon, text)
   return button
 }
 
-function createSpawnIndicator(): HTMLButtonElement {
-  const button = createButton()
+function createSpawnIndicator(options: ButtonOptions = {}): HTMLButtonElement {
+  const button = createButton(options)
   const text = button.querySelector<HTMLElement>('.ep-roulette-text')
 
   button.dataset.phase = 'spawn'
@@ -54,10 +74,11 @@ function applyState(
   state: ButtonState,
   errorMessage?: string,
 ): void {
+  const label = labelOf(button)
   button.dataset.state = state
   button.setAttribute('aria-label', state === 'error' && errorMessage
-    ? `Random Episode. Error: ${errorMessage}`
-    : 'Random Episode')
+    ? `${label}. Error: ${errorMessage}`
+    : label)
 
   if (state === 'loading') {
     button.disabled = true
@@ -75,7 +96,7 @@ function applyState(
       text.textContent = 'Loading Episode Roulette'
       button.setAttribute('aria-label', 'Loading Episode Roulette')
     } else {
-      text.textContent = 'Random Episode'
+      text.textContent = label
     }
   }
 
@@ -186,6 +207,7 @@ export async function injectButton(
   root: HTMLElement,
   placementPromise: Promise<ButtonPlacement | null>,
   signal: AbortSignal,
+  options: ButtonOptions = {},
 ): Promise<ButtonController | null> {
 
   if (
@@ -221,7 +243,7 @@ export async function injectButton(
   }
 
   logInfo('Showing spawn indicator')
-  const indicator = createSpawnIndicator()
+  const indicator = createSpawnIndicator(options)
   root.append(indicator)
 
   const pending: PendingButton = {
@@ -260,7 +282,7 @@ export async function injectButton(
         ownedButton.controller.remove()
       }
 
-      const button = createButton()
+      const button = createButton(options)
       placement.place(button)
       logInfo('Inserted ready button through provider placement')
       return createController(root, button)

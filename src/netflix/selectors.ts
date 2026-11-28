@@ -92,3 +92,72 @@ export const PLAYER_TIMELINE: SelectorConfig = {
     '[aria-label*="scrubber" i]',
   ],
 }
+
+export const BROWSE_MY_NETFLIX_PAGE: SelectorConfig = {
+  name: 'My Netflix Page Root',
+  selectors: ['[data-uia="my-netflix"]'],
+}
+
+export const BROWSE_GENRE_PAGE: SelectorConfig = {
+  name: 'Genre Page Root',
+  selectors: ['[data-uia="genre-page"]'],
+}
+
+export const BROWSE_PAGE_SECTIONS: SelectorConfig = {
+  name: 'Browse Page Sections',
+  selectors: ['[data-uia="browse-page-sections"]'],
+}
+
+export const BROWSE_PAGE_SENTINEL: SelectorConfig = {
+  name: 'Browse Page Lazy-Load Sentinel',
+  selectors: ['[data-uia="browse-page+sentinel"]'],
+}
+
+export const BROWSE_ROW: SelectorConfig = {
+  name: 'Browse Carousel Row',
+  selectors: ['section[data-uia^="carousel-row-section-"]'],
+}
+
+export const BROWSE_ROW_HEADING: SelectorConfig = {
+  name: 'Browse Row Heading',
+  selectors: ['h2'],
+}
+
+export const BROWSE_ROW_SCROLLER: SelectorConfig = {
+  name: 'Browse Row Scroller',
+  selectors: ['[data-uia="carousel-scroller"]'],
+}
+
+export const BROWSE_ROW_SLOT: SelectorConfig = {
+  name: 'Browse Row Virtual Slot',
+  selectors: ['[data-virtual-slot]'],
+}
+
+export const BROWSE_ROW_NEXT: SelectorConfig = {
+  name: 'Browse Row Next Button',
+  selectors: ['button[data-uia="carousel-hawkins-right-button"]'],
+}
+
+export const BROWSE_TITLE_CARD: SelectorConfig = {
+  name: 'Browse Title Card',
+  selectors: [
+    'a[data-uia="standard-card"]',
+    'a[data-uia="ranked-card"]',
+    'a[data-uia="progress-card"]',
+  ],
+}
+
+export const BROWSE_PROGRESS_CARD: SelectorConfig = {
+  name: 'Continue Watching Card',
+  selectors: ['[data-uia="progress-card"]'],
+}
+
+export const GENRE_PAGE_HEADER: SelectorConfig = {
+  name: 'Genre Page Header',
+  selectors: ['[data-uia="page-header"]'],
+}
+
+export const GENRE_PAGE_TITLE: SelectorConfig = {
+  name: 'Genre Page Title',
+  selectors: ['h1[data-uia="page-header+title"]'],
+}

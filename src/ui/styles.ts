@@ -57,6 +57,18 @@ const CSS = `
   z-index: 2;
 }
 
+.ep-roulette-btn--browse {
+  margin-left: 16px;
+  padding: 6px 16px;
+  font-size: 14px;
+  vertical-align: middle;
+}
+
+.ep-roulette-btn--browse[data-phase="spawn"] {
+  position: fixed;
+  z-index: 10;
+}
+
 @keyframes ep-roulette-dots {
   0% { content: ''; }
   25% { content: '.'; }

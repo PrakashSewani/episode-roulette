@@ -7,11 +7,14 @@ import {
   REPORT_BASE_URL,
 } from '../../src/report'
 import {
+  BrowseCollectionIncompleteError,
   CacheValidationMismatchError,
   DiscoveryIncompleteError,
   NoEpisodesError,
+  NoTitlesError,
   PlaybackResolutionError,
   PlaybackTimeoutError,
+  TitleOpenError,
 } from '../../src/types'
 
 function params(url: string): URLSearchParams {
@@ -151,5 +154,27 @@ describe('buildReportUrl', () => {
   it('never throws for an unrecognized error value', () => {
     const url = buildReportUrl({ provider: 'netflix', titleId: '1', error: undefined })
     expect(params(url).get('code')).toBe('unknown')
+  })
+})
+
+describe('browse failure reporting', () => {
+  it('maps browse collection, empty, and open failures with their reasons', () => {
+    expect(classifyError(new BrowseCollectionIncompleteError('deadline', 'x')))
+      .toEqual({ code: 'browse-collection', reason: 'deadline', seasonLabel: null })
+    expect(classifyError(new NoTitlesError('x')))
+      .toEqual({ code: 'no-titles', reason: null, seasonLabel: null })
+    expect(classifyError(new TitleOpenError('open-timeout', 'x')))
+      .toEqual({ code: 'title-open', reason: 'open-timeout', seasonLabel: null })
+  })
+
+  it('builds a report URL for a browse surface identity', () => {
+    const url = buildReportUrl({
+      provider: 'netflix',
+      titleId: 'genre-83',
+      error: new BrowseCollectionIncompleteError('row-missing', 'x'),
+    })
+    expect(params(url).get('code')).toBe('browse-collection')
+    expect(params(url).get('reason')).toBe('row-missing')
+    expect(params(url).get('titleId')).toBe('genre-83')
   })
 })

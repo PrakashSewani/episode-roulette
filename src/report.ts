@@ -1,11 +1,16 @@
 import {
+  BrowseCollectionIncompleteError,
   CacheValidationMismatchError,
   DiscoveryIncompleteError,
   NoEpisodesError,
+  NoTitlesError,
   PlaybackResolutionError,
   PlaybackTimeoutError,
+  TitleOpenError,
+  type BrowseCollectionFailureReason,
   type ProviderId,
   type SeasonControllerFailureReason,
+  type TitleOpenFailureReason,
 } from './types'
 
 export const REPORT_BASE_URL = 'https://episode-roulette.prakashsewani.com/report'
@@ -15,6 +20,9 @@ export type ReportErrorCode =
   | 'no-episodes'
   | 'playback-resolution'
   | 'playback-timeout'
+  | 'browse-collection'
+  | 'no-titles'
+  | 'title-open'
   | 'unknown'
 
 export interface ReportContext {
@@ -23,15 +31,29 @@ export interface ReportContext {
   error: unknown
 }
 
+export type ReportFailureReason =
+  | SeasonControllerFailureReason
+  | BrowseCollectionFailureReason
+  | TitleOpenFailureReason
+
 export interface ErrorClassification {
   code: ReportErrorCode
-  reason: SeasonControllerFailureReason | null
+  reason: ReportFailureReason | null
   seasonLabel: string | null
 }
 
 export function classifyError(error: unknown): ErrorClassification {
   if (error instanceof DiscoveryIncompleteError) {
     return { code: 'discovery', reason: error.reason, seasonLabel: error.seasonLabel }
+  }
+  if (error instanceof BrowseCollectionIncompleteError) {
+    return { code: 'browse-collection', reason: error.reason, seasonLabel: null }
+  }
+  if (error instanceof NoTitlesError) {
+    return { code: 'no-titles', reason: null, seasonLabel: null }
+  }
+  if (error instanceof TitleOpenError) {
+    return { code: 'title-open', reason: error.reason, seasonLabel: null }
   }
   if (error instanceof NoEpisodesError) {
     return { code: 'no-episodes', reason: null, seasonLabel: null }
