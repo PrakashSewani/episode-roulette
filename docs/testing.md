@@ -82,7 +82,7 @@ npm test
 - Retryable error state and provider snackbar behavior, including the persistent report action
 - Every user-facing failure shows a snackbar whose report action carries the matching `code`, `provider`, and `titleId`, and an aborted operation shows none
 - Selection status includes named/numeric season and episode information and is replaced by later failure feedback
-- Manifest/build contract contains the provider content script, exactly one onboarding service worker, and no extension permissions
+- Manifest/build contract contains the provider content script, exactly one onboarding service worker, and exactly the `["storage"]` permission (Phase 17)
 
 Tests use fake timers for polling, debouncing, five-second waits, and toast dismissal. Every test restores timers, DOM, observers, and module state.
 
@@ -139,6 +139,18 @@ Still open (not covered by this smoke test):
 - Genre-page collection time against the 30 s guidance (see `browse-collector.ts.md`)
 - The Prime watchlist completeness rule on a watchlist of **20+ items** (the test watchlist had 5) (see `prime-video-watchlist.md`)
 - Wait-time tuning (Netflix short rows about 4.5 s, Prime watchlist at least about 6 s)
+
+### Phase 17 storage and personalization tests
+
+`chrome.storage.local` is mocked with an in-memory map in each test file that needs it. The shared `tests/setup.ts` leaves `chrome.storage` undefined, so existing suites exercise the "storage unavailable" fallback.
+
+- `tests/unit/storage.test.ts`: defaults, invalid values, throwing or unavailable storage, schema reset, history cap and order, catalog TTL expiry and removal, catalog count cap, filter and rolled round-trips, and `clearAllData`
+- `tests/unit/randomizer.test.ts`: `pickEpisode` uniformity over the remaining set, full cycle then reset, the season filter, all-excluded, pruning, no-repeat off
+- `tests/unit/roll-history.test.ts`: labels, series names from document titles, history entries
+- `tests/unit/popup.test.ts`: provider and browse text, the no-repeat toggle, season checkboxes, the all-excluded message, recent rolls, Roll again, and Clear data
+- `tests/integration/personalized-rolls.test.ts`: a stored catalog skips rediscovery after a "refresh", a stale stored catalog is invalidated and rediscovered once, no-repeat is recorded after the play, the season filter narrows the roll, all-excluded shows the message, and `getStatus` returns seasons
+
+Manual smoke (user-confirmed only): on Netflix and on Prime, roll twice and confirm the popup lists both rolls; refresh, roll, and confirm no rediscovery; exclude seasons and confirm rolls stay in the included seasons; exclude all and confirm the message; turn no-repeat off and on; clear data and confirm the popup resets.
 
 ### 3. Manual Netflix Validation
 
@@ -480,7 +492,7 @@ Live Netflix credentials and sessions must never be stored in the repository or 
 The manifest/build assertion requires:
 
 - Exactly one `background.service_worker` declaration, with no other background key and no `service_worker` anywhere else in the manifest, resolving to a file that exists in the package
-- No extension permissions and no optional host permissions
+- Permissions exactly `["storage"]` (Phase 17) and no optional host permissions
 - A content script matching the approved provider hosts
 - Host permissions limited to the approved provider hosts
 

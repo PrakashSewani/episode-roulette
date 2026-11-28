@@ -1,21 +1,21 @@
 # Episode Roulette — Privacy Policy
 
-Last updated: 20 September 2026
+Last updated: 28 November 2026
 
-Episode Roulette is a browser extension for Chromium-based desktop browsers that adds a **Random Episode** button to TV series pages on Netflix and Prime Video. It does not collect, store, transmit, or share any personal data on its own. The only thing it can ever send is a problem report that you write and submit yourself.
+Episode Roulette is a browser extension for Chromium-based desktop browsers that adds a **Random Episode** button to TV series pages on Netflix and Prime Video. It does not collect, transmit, or share any personal data on its own, and the little it stores stays on your device. The only thing it can ever send is a problem report that you write and submit yourself.
 
 ## What the extension accesses
 
 On a supported series page, the extension reads the season and episode information the site has already rendered in your browser — season names, episode names, and episode numbers — so it can choose one episode at random. That reading happens locally within the page and is never sent anywhere.
 
-The extension requests access to exactly two hosts, `*://*.netflix.com/*` and `*://www.primevideo.com/*`, and no other browser permissions. There is no storage permission, no cookies access, no browsing history, no bookmarks, and no downloads.
+The extension requests access to exactly two hosts, `*://*.netflix.com/*` and `*://www.primevideo.com/*`, plus the `storage` permission, which lets it keep its own small settings and roll history on your device (see "Data stored on your device" below). It has no cookies access, no browsing history, no bookmarks, and no downloads.
 
 ## What it does not do
 
 - **No automatic data collection.** Nothing is sent to us or to any server unless you click a report link and submit the form yourself. The extension has no backend of its own.
 - **No account or login.** It never asks for or stores a Netflix or Prime Video credential.
 - **No tracking or analytics.** No cookies, beacons, fingerprinting, or advertising identifiers.
-- **No watch history.** It does not record what you watch, what it selects, or what you browse.
+- **No watch history leaves your device.** The extension remembers its own last 10 rolls and which episodes it already picked, only in your browser's local extension storage, so it can avoid repeats. It never reads your Netflix or Prime Video viewing history, and it never records what you browse.
 - **No third parties.** No third-party code, SDK, analytics, or service is embedded.
 - **No selling or sharing of data**, because no data is collected in the first place.
 
@@ -46,7 +46,14 @@ Episode lists, episode titles, what you have watched, your Netflix or Prime Vide
 
 ## Local, temporary state
 
-Episode catalogs are held in memory for the current tab only and are discarded when the tab closes, the page navigates, or the browser restarts. Nothing is written to disk or to browser storage. Your browser's own sync, history, and site data are untouched.
+The extension keeps a small amount of data in the browser's local extension storage (`chrome.storage.local`) on your device. It is never synced to your browser account, never sent to us or anyone else, and never shared with Netflix or Prime Video:
+
+- your **no-repeat** setting (on by default);
+- for each series you roll, the **seasons you excluded** and **which episodes were already picked** in the current no-repeat cycle;
+- your **last 10 rolls**: the platform, series name, season and episode label, and time;
+- the **season and episode list** of a series you rolled, kept for 24 hours so a roll after a page refresh doesn't have to scan every season again. At most 20 series are kept.
+
+The **Clear data** button in the toolbar popup erases all of it immediately. Removing the extension erases it too. Your browser's own sync, history, and site data are untouched.
 
 ## Why each permission is needed
 
@@ -54,6 +61,7 @@ Episode catalogs are held in memory for the current tab only and are discarded w
 |---|---|
 | `*://*.netflix.com/*` | Show the Random Episode button on Netflix series pages and read the episode list already on the page |
 | `*://www.primevideo.com/*` | The same, on Prime Video series pages |
+| `storage` | Keep the no-repeat setting, season filters, last 10 rolls, and a 24-hour copy of rolled series' episode lists on your device only |
 
 ## Children's privacy
 

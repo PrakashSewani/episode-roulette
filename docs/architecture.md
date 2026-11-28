@@ -191,7 +191,9 @@ Each module has a single responsibility. Modules communicate through:
 
 **Rationale**: Avoids re-traversing every season on repeated clicks without tracking what the user watched or changing selection probability.
 
-**Randomness boundary**:
+**Phase 17 update (user-approved 2026-11-28)**: the randomness boundary below described the first releases. Series episode rolls now apply an on-device no-repeat cycle (on by default) and a per-series season filter, and a completed catalog is also stored for 24 h in `chrome.storage.local`. See "Personalized Rolls and On-Device Storage" below. The rest of this section still applies to the in-memory cache and to browse picks.
+
+**Randomness boundary (first releases; browse picks unchanged)**:
 
 - The cache stores the available catalog, not selection history.
 - Selected or played episodes are never recorded.
@@ -482,3 +484,23 @@ src/
 icons/                        # Dice logo PNGs (generated from dice.svg)
 safari/                      # macOS Safari Web Extension Xcode wrapper (publishing deferred)
 ```
+
+---
+
+## Personalized Rolls and On-Device Storage (Phase 17, user-approved 2026-11-28)
+
+**Decision**: the extension requests the `storage` permission (it carries no install warning), and only `src/storage/store.ts` touches `chrome.storage.local` (`docs/module-specs/storage.ts.md`). The content script and the popup import it. The background worker does not use storage. Data stays on the device and is never synced or sent anywhere.
+
+| Data | Writer | Reader | Lifetime |
+|---|---|---|---|
+| `settings.noRepeat` (default on) | popup | content | until cleared |
+| season filter per series | popup | content, popup | until cleared |
+| rolled set per series | content | content | until its cycle resets or is cleared |
+| last 10 rolls | content | popup | rolling window of 10 |
+| completed catalog per series | content | content (popup reads seasons through `getStatus`) | 24 h, at most 20 series |
+
+**Flow**: a roll reads the in-memory catalog, then the stored catalog, then discovers. `pickEpisode` (`randomizer.ts.md`) applies the season filter and the no-repeat cycle, and every pick is uniform over the set it is drawn from. Discovery always stays complete. The roll is recorded after the provider accepts the episode. A stale stored catalog is invalidated and rediscovered once (`content.ts.md`).
+
+**Failure policy**: storage is best-effort. If it is unavailable or fails, rolls behave exactly like the in-memory release.
+
+**Modules added**: `src/storage/store.ts` (storage owner) and `src/engine/roll-history.ts` (pure history-entry, label, and series-name helpers). `src/engine/randomizer.ts` gains `pickEpisode` and `episodeKey`.

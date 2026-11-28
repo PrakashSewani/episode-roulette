@@ -242,6 +242,24 @@ Episode Roulette handles errors gracefully at every stage. The extension should 
 
 ---
 
+### 19. All Seasons Excluded (Phase 17)
+
+**Trigger**: the user's season filter excludes every season of the complete catalog.
+
+**Response**: no episode is picked and no playback is attempted. The button enters the error state with "All seasons are excluded. Change the season filter in the popup." The toast has no Report action. The popup also disables its roll button and shows "All seasons are excluded. Check at least one season to roll." when every season checkbox is unchecked.
+
+### 20. Stored Catalog Is Stale (Phase 17)
+
+**Trigger**: a roll from a catalog restored from `chrome.storage.local` cannot resolve the picked episode: `CacheValidationMismatchError`, or a `PlaybackResolutionError` that is not a `PlaybackTimeoutError`.
+
+**Response**: remove the in-memory and stored entries for that series, run one complete rediscovery, pick again, and retry once. A second failure shows the normal retryable error with the Report action.
+
+### 21. Storage Unavailable or Failing (Phase 17)
+
+**Trigger**: `chrome.storage.local` is missing, throws, rejects, or returns invalid data.
+
+**Response**: reads return the documented defaults (no-repeat on with an empty rolled set, no filter, no history, no stored catalog). Write failures are logged once with `logWarning` and ignored. A roll is never blocked or failed by storage. In the popup, the personalization controls still render with the defaults.
+
 ## Onboarding Hooks
 
 `background.ts` owns two best-effort hooks: opening the onboarding page once on install, and registering the uninstall survey URL.

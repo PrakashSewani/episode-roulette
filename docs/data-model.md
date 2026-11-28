@@ -431,3 +431,49 @@ await playEpisode(
   () => assertCurrent(operation),
 )
 ```
+
+---
+
+## Phase 17 Storage Types (user-approved 2026-11-28)
+
+```typescript
+interface StoredSettings {
+  /** Default true. */
+  noRepeat: boolean
+}
+
+interface RollHistoryEntry {
+  provider: ProviderId
+  catalogKey: CatalogKey
+  titleId: string
+  seriesName: string | null
+  /** e.g. "Season 2, Episode 5: Pilot" */
+  label: string
+  /** Date.now() at record time. */
+  rolledAt: number
+}
+
+interface RolledState { episodeKeys: string[]; updatedAt: number }
+interface SeasonFilter { excludedSeasonKeys: string[]; updatedAt: number }
+interface StoredCatalog { savedAt: number; catalog: SeriesInfo }
+
+interface PopupSeason { key: string; label: string; episodeCount: number }
+
+interface PopupPageInfo {
+  provider: ProviderId
+  kind: 'series' | BrowseKind
+  catalogKey?: CatalogKey
+  seriesName?: string | null
+  seasons?: PopupSeason[] | null
+}
+
+type PopupMessageResponse =
+  | { type: 'status'; status: PopupStatus; page: PopupPageInfo | null }
+  | { type: 'roll-accepted' }
+  | { type: 'roll-rejected'; reason: string }
+
+/** Every catalog season is excluded by the user's filter. */
+class AllSeasonsExcludedError extends Error { name: 'AllSeasonsExcludedError' }
+```
+
+The episode identity used by no-repeat is `episodeKey(episode)`, which returns `${seasonKey}#${episodeIndex}`. It is stable for a complete catalog of an unchanged series. When rediscovery changes a catalog, keys that are no longer present are pruned.
