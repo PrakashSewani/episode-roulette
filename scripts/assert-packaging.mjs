@@ -9,6 +9,8 @@ const safariRoot = path.join(projectRoot, 'safari')
 const safariResources = path.join(safariRoot, 'Extension', 'Resources')
 const packageJson = JSON.parse(await readFile(path.join(projectRoot, 'package.json'), 'utf8'))
 const approvedHostPatterns = ['*://*.netflix.com/*', '*://www.primevideo.com/*']
+/** Phase 17 (user-approved 2026-11-28): on-device chrome.storage.local only. */
+const approvedPermissions = ['storage']
 const forbiddenPermissions = new Set([
   'cookies',
   'declarativeNetRequest',
@@ -131,8 +133,8 @@ async function assertManifest(root) {
   for (const permission of manifest.permissions ?? []) {
     if (forbiddenPermissions.has(permission)) fail(`Forbidden permission: ${permission}`)
   }
-  if ((manifest.permissions?.length ?? 0) !== 0) {
-    fail('The extension must not request permissions.')
+  if (JSON.stringify(manifest.permissions ?? []) !== JSON.stringify(approvedPermissions)) {
+    fail('Permissions must contain exactly the approved on-device storage permission.')
   }
   if (!Array.isArray(manifest.content_scripts) || manifest.content_scripts.length === 0) {
     fail('Manifest must declare the approved provider content script.')

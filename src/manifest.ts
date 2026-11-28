@@ -7,6 +7,7 @@ export default defineManifest({
   name: 'Episode Roulette',
   description: 'Play a random episode from any season of a Netflix or Prime Video series.',
   version: packageJson.version,
+  permissions: ['storage'],
   host_permissions: ['*://*.netflix.com/*', '*://www.primevideo.com/*'],
   background: {
     service_worker: 'src/background.ts',
