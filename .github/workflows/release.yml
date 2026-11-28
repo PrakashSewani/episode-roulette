@@ -5,6 +5,11 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: 'Only verify credentials and fetch item status (no upload or publish)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,10 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -35,10 +40,14 @@ jobs:
       - name: Assert WebExtension package
         run: npm run assert:webextension
 
-      - name: Publish to Chrome Web Store
+      - name: Publish to Chrome Web Store (API v2)
         env:
+          CHROME_PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
           CHROME_EXTENSION_ID: ${{ secrets.CHROME_EXTENSION_ID }}
+          # Preferred: service account JSON key (does not expire weekly).
+          CHROME_SERVICE_ACCOUNT_KEY: ${{ secrets.CHROME_SERVICE_ACCOUNT_KEY }}
+          # Legacy fallback, used only when CHROME_SERVICE_ACCOUNT_KEY is unset.
           CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
           CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
           CHROME_REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
-        run: npm run publish:chrome
+        run: npm run publish:chrome -- ${{ inputs.check_only && '--check' || '' }}
